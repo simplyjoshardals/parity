@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+.DS_Store
+
+# Secrets never go in git. Commit .env.example only.
+.env
+.env.*
+!.env.example
+
+repomix-*
+*.zip

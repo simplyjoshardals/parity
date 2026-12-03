@@ -1,0 +1,689 @@
+# ARCHITECTURE.md: Financial Operations & Reconciliation Platform
+
+Status: Draft v2.1 (standalone Fastify API, Better Auth confirmed, verification pass against official sources done on 30 Nov 2026). Inputs: REQUIREMENTS.md v1. Next: DATA_MODEL.md (Prompt 3).
+
+Verification status of every external claim is in section 10. Anything marked unverified must be confirmed in the spikes or at the time of the decision.
+
+Three technical spikes (section 9) are part of this architecture and must run before it is considered final. Several decisions are explicitly conditional on their results.
+
+---
+
+## 0. What changed from v1, and why it matters
+
+**Decision:** The HTTP backend is a standalone Node.js API built on **Fastify**, separate from Next.js. Next.js becomes a frontend-only application. The worker remains a separate process. The shared `application`, `domain` and `db` layers are unchanged.
+
+| Area | v1 | v2 |
+| --- | --- | --- |
+| Deployables | web (UI plus thin HTTP), worker | **web (UI only), api (Fastify), worker**, plus a reverse proxy |
+| Where HTTP handlers live | Next.js route handlers and server actions | `apps/api` (Fastify plugins) |
+| Webhook endpoint | Next.js route handler | Fastify plugin with its own raw-body parser |
+| Mutations from the UI | Server actions or route handlers | HTTP calls to the API only. No server actions for mutations |
+| Database access from Next.js | Possible (shared packages) | **Forbidden by package boundaries.** Next.js never imports `db` or `application` |
+| Auth | Library inside Next.js | **Better Auth** inside the API; Next.js consumes the session through the API |
+| Frontend/backend contract | Implicit (shared types in one app) | **Explicit:** shared Zod contracts plus a generated OpenAPI document |
+| Extra test surface | None | API integration tests via Fastify `inject()`, plus a cross-process Playwright flow |
+
+### Significant trade-offs of this change
+
+1. **More moving parts (cost).** Three processes and a proxy instead of two processes. More Docker, CI, health checks, environment variables and hosting surface. Mitigation: one Compose file, one shared build pipeline, and the full system still runs locally with one command.
+2. **Session and cookie handling across two servers (risk).** The browser, the Next.js server and the API all touch authentication. Mitigation: serve both behind one origin (reverse proxy in Compose and production, a Next.js rewrite in dev), so cookies stay first-party and CORS is not needed. Details in 3.4.
+3. **No Server Actions for mutations (DX loss, integrity gain).** Every mutation goes through the API, which is also what the CLI simulator, tests and any future client use. There is exactly one enforcement point for authorization, validation and audit.
+4. **Extra network hop for server-rendered data (latency, small).** Server components that fetch data call the API over the internal network. Acceptable at this scale. Interactive tables fetch client-side anyway.
+5. **Contract drift risk (new class of bugs).** The frontend and API are now separately deployable, so they can disagree. Mitigation: Zod schemas in one shared package feed both the Fastify validators and the frontend types, and CI fails if the generated OpenAPI changes without an updated client.
+6. **Free-tier hosting becomes harder.** Two always-on processes (API and worker) instead of one. A Next.js frontend can still sit on a free static/serverless host, but the API and worker then need an always-on host, and cross-origin concerns return unless the host proxies `/api`. This reinforces the v1 recommendation of a small VPS with Docker Compose for any live demo.
+7. **Stronger portfolio story (benefit).** A separate API with explicit contracts, a typed plugin architecture, problem-details errors and a worker is exactly the shape reviewers recognize as "real backend". It also removes any doubt that business logic is hiding in framework glue.
+
+### Corrections and new findings from the v2.1 verification pass
+
+These came from reading the official docs and they change the design:
+
+1. **Settlements are not webhook events.** Paystack's documented webhook event list has no settlement event, and Flutterwave exposes settlements through its Settlements API. Settlement data must be *pulled* (provider API or dashboard export) or imported from a file. This adds a settlement-sync flow (Flow E) and changes what the simulator must emulate.
+2. **Flutterwave v4 does sign the body, and its payload carries a timestamp.** Earlier I wrote that neither provider has a signed timestamp. That holds for Paystack and Flutterwave v3, but not Flutterwave v4 (section 6).
+3. **Paystack's own sample verifies `JSON.stringify(req.body)`, not raw bytes.** Hashing raw bytes is still the safer approach, but it is our hardening and must be proven against a real sandbox webhook (Spike 3).
+4. **pg-boss's transactional worker does not enlist Prisma.** The transaction it opens is its own; Prisma writes in the handler are not inside it. The design therefore uses ordinary workers with idempotent handlers (section 3.7).
+5. **Pin Prisma 7.** Better Auth's docs state that Prisma 8 is not supported by its adapter yet and that `prisma` and `@prisma/client` now resolve to a Prisma 8 release candidate on npm. pg-boss's Prisma adapter also requires Prisma 7 or newer with `@prisma/adapter-pg`.
+6. **Correction (2 Dec 2026): Paystack's current docs DO document the newer `Paystack-Signature` header, with a signed timestamp.** An earlier version of this file called it third-party only and out of scope. That was wrong: I had read Paystack's older documentation pages, and the current v2 page documents it fully (`t=<unix>,v1=<kid>:<hex>`, HMAC-SHA512 over `t.` plus the raw body, a dedicated `whsec_` signing secret, a 300-second tolerance, rotation). The design now treats it as the **primary** scheme. `X-Paystack-Signature` is documented as deprecated and kept only as a fallback. Section 6 and the verification log are corrected, and the Paystack test-mode retry schedule is corrected too (hourly for 10 hours, not 72).
+7. **Node.js:** Node 26 became Active LTS on 28 Oct 2026, Node 24 moved to Maintenance LTS, and Node 20 is end of life.
+
+### Amendments from DATA_MODEL.md (Prompt 3)
+
+1. Schema layout is `public` (application) plus `pgboss`, not `app`.
+2. The core uniqueness index is `(source_record_id, leg)`, not `source_record_id`.
+3. Audit protection is stronger: TRUNCATE is blocked too, and a deferred guard requires an audit row in the same transaction for any change to a match, exception or adjustment.
+4. Spike 1 gains a fifth strategy (advisory locks).
+5. The API database role can write raw webhook bodies and uploaded files but not read them; row level security stops the API from creating provider or bank records.
+
+### Amendments from the UI contract (Prompt 4)
+
+1. **Operations endpoints.** The API serves `/ops/health`, `/ops/jobs*`, `/ops/runs` and `/ops/sync`. The worker writes `worker_heartbeat` about every 10 seconds and updates `provider_sync_state` after each settlement pull (migration 0013).
+2. **Conventions.** Adopt BACKEND_CONTRACT.md section 1 in section 3.3: money as decimal strings, keyset pagination, `expectedVersion`, `Idempotency-Key`, `X-Correlation-Id`, problem details with the code catalogue.
+3. **Session endpoints.** Add `GET /api/v1/me` (with `permissions`, a UI convenience only) and the optional `POST /api/v1/demo/session`, enabled only when `DEMO_MODE=true`.
+4. **Security.** The frontend needs a Content-Security-Policy, and the API never exposes `provider_event_raw` or `import_batch_file` contents.
+5. **Spikes.** Spike 2 also confirms pg-boss job state names and the queue-statistics source behind `/ops/jobs*`. Spike 3 also confirms the admin user-management approach and captures real signed webhook fixtures (scenario 10).
+6. **Risk added to the build.** Trail derivation latency (BACKEND_CONTRACT.md 4.3) is a risk in slice S2.
+7. **Web app.** The frontend design is in FRONTEND_ARCHITECTURE.md: server-first rendering with client islands, no Server Actions, one typed API client with two fetchers.
+
+---
+
+## 1. Architecture overview
+
+### Shape
+
+One repository (pnpm monorepo), four runnable pieces, one PostgreSQL database.
+
+| Part | Responsibility |
+| --- | --- |
+| **web** (Next.js App Router) | UI only. Pages, components, client-side data fetching, server components that call the API. No database access, no business rules, no secrets other than the API's internal URL. |
+| **api** (Fastify) | All HTTP: authentication, authorization checks, request validation, webhook ingestion, file upload, response shaping, OpenAPI. Calls `application` use cases. Enqueues jobs. |
+| **worker** (Node.js) | Runs background jobs: event processing, imports, matching runs, simulator jobs, maintenance. Same `application`, `domain`, `db` packages. |
+| **PostgreSQL** | System of record. Hosts the job queue (pg-boss), enforces integrity (constraints, partial unique indexes, append-only audit protection). |
+| **proxy** (Caddy or similar) | Single public origin: `/api/*` to the API, everything else to web. TLS in hosted setups. |
+| **simulator** (library plus CLI) | Deterministic provider and bank activity, delivered through the real signed webhook endpoint and the real file-import endpoint. |
+
+### Internal layering
+
+```
+apps/web                 Next.js frontend (UI only)
+apps/api                 Fastify HTTP layer: plugins, routes, hooks
+apps/worker              Job handlers
+apps/simulator-cli       CLI over packages/simulator
+        |
+packages/application     use cases: own the transaction boundary,
+                         authorization, audit writes, job enqueueing
+        |
+packages/domain          pure TypeScript: money, matching, settlement math,
+                         state machines. No I/O.
+        |
+packages/db              Prisma schema, migrations, repositories,
+                         raw-SQL locking helpers, pg-boss wiring
+
+packages/contracts       Zod schemas for every API request, response, error
+                         and job payload. Used by api, worker, web, simulator.
+```
+
+Rules:
+
+1. `domain` imports nothing from other packages.
+2. `application` is the only layer that opens transactions, enqueues jobs or writes audit records.
+3. Fastify route handlers and job handlers are both thin callers of `application`. A match applied from the UI and by a worker run the same code.
+4. Authorization is enforced in `application` via an `authorize(actor, action, resource)` policy, not only in Fastify hooks.
+5. **`apps/web` may import only `packages/contracts` (types and schemas), never `application`, `domain` or `db`.** Enforced with lint boundary rules and by not listing those packages in its dependencies. Both are tested in `tools/lint`.
+
+### Component diagram
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    UI[Browser]
+    PROV[Provider / Simulator<br/>signed webhooks]
+    CLI[Simulator CLI]
+  end
+
+  PX[Reverse proxy<br/>single origin]
+
+  subgraph Web[apps/web - Next.js]
+    FE[Frontend: pages,<br/>client fetching]
+  end
+
+  subgraph Api[apps/api - Fastify]
+    PL[Plugins: auth, rate limit,<br/>validation, webhooks, uploads]
+  end
+
+  subgraph Core[Shared packages]
+    CON[contracts<br/>Zod schemas]
+    APP[application<br/>use cases, transactions, authz, audit]
+    DOM[domain<br/>matching, money, settlement]
+    DBP[db<br/>Prisma plus raw SQL locking]
+  end
+
+  subgraph Worker[apps/worker - Node]
+    JH[Job handlers]
+  end
+
+  PG[(PostgreSQL<br/>app tables, audit log, pg-boss queue)]
+
+  UI --> PX
+  PROV --> PX
+  CLI --> PX
+  PX -->|/| FE
+  PX -->|/api/*| PL
+  FE -.->|server-side calls, forwards cookie| PL
+  PL --> APP
+  JH --> APP
+  APP --> DOM
+  APP --> DBP
+  DBP --> PG
+  JH <-->|fetch / complete jobs| PG
+  FE --> CON
+  PL --> CON
+```
+
+---
+
+## 2. Key data flows
+
+### Flow A: Provider webhook to reconciled record
+
+```mermaid
+sequenceDiagram
+  participant P as Provider (or simulator)
+  participant A as api: webhook plugin
+  participant DB as PostgreSQL
+  participant K as worker
+  P->>A: POST /api/webhooks/{provider} (raw body, signature header)
+  A->>A: Buffer parser keeps RAW bytes, verify signature (constant-time)
+  A->>DB: BEGIN
+  A->>DB: INSERT provider_event ... ON CONFLICT (provider, dedupe_key) DO NOTHING
+  alt row inserted (new event)
+    A->>DB: enqueue process-event job (same transaction)
+  else duplicate
+    A->>A: no-op
+  end
+  A->>DB: COMMIT
+  A-->>P: 200 OK (also for duplicates)
+  K->>DB: fetch process-event job
+  K->>DB: BEGIN, lock provider transaction row
+  K->>DB: apply event to projection (monotonic, order-tolerant), write audit
+  K->>DB: enqueue match-candidates job, COMMIT
+  K->>DB: matching run claims records (FOR UPDATE SKIP LOCKED), applies match or opens exception
+```
+
+Signature verification, validation and insert-plus-enqueue run in the **API**. Projection updates and matching run in the **worker**. The provider (or simulator) is the only third party.
+
+### Flow B: Statement import to exceptions
+
+1. Analyst uploads a CSV in the browser. The API (`@fastify/multipart` with strict size and file-count limits) validates type and size, stores the content, creates an `import_batch` and enqueues `import-file`.
+2. The worker parses in streaming chunks, applies the saved column mapping, validates each row with the shared Zod schema, and inserts normalized `source_records`. Per-row outcomes go to `import_rows`. Progress is updated per chunk.
+3. On completion the worker enqueues a matching run scoped to the new records.
+4. The browser polls the batch status endpoint and renders per-row results.
+
+### Flow C: Manual match and unreconcile
+
+1. The browser calls `POST /api/v1/matches` with record ids and a reason.
+2. The API authenticates, validates the body against the shared schema and calls `application.applyManualMatch`.
+3. In one transaction: authorize, lock records in ascending id order (`SELECT ... FOR UPDATE`), re-check they are unmatched, insert match and items, update statuses and the exception, write audit, commit.
+4. Unreconcile marks the match reversed (never deletes), releases records, reopens or creates exceptions and writes audit.
+
+### Flow D: Browser request to API (new in v2)
+
+1. Browser loads the app from the single origin (proxy sends `/` to web).
+2. Client-side fetches go to `/api/v1/...` on the same origin. The session cookie is first-party, sent automatically.
+3. Server components in Next.js call the API at its internal URL and forward the incoming `cookie` header, so the API sees the same session and applies the same authorization.
+4. The API's authentication hook resolves the session to an `Actor { userId, role }` and passes it into every `application` call.
+
+### Flow E: Settlement sync (pull, new in v2.1)
+
+Providers do not push settlements. The platform pulls them.
+
+1. A scheduled job (`pg-boss` schedule) per provider calls the provider's settlement endpoints with a stored API credential: Paystack `GET /settlement` and the transactions of a settlement; Flutterwave `GET /v3/settlements` and `/v3/settlements/{id}` (v4 has an equivalent settlement resource).
+2. The worker normalizes each settlement into a `provider_settlement` record (gross or total processed, fees, refund and chargeback deductions, net or effective amount, status, settlement or due date, and the list of included transactions).
+3. Settlement lines are linked to already-known provider payments (leg 2). Missing or extra lines become exceptions.
+4. The same normalizer is used for a manually imported settlement export (CSV or JSON from the dashboard), so imports and API sync produce identical records.
+5. The simulator exposes a mock provider API implementing the same endpoints, so the sync job runs unchanged against simulated data.
+
+### Three-leg reconciliation model
+
+```
+Internal payment  <->  Provider payment        (1:1, by reference/amount/time)
+Provider payments  ->  Provider settlement      (many:1, batch with fees and refunds)
+Provider settlement <-> Bank credit             (1:1, expected net vs actual)
+```
+
+The ₦10,000 example: leg 1 matches ₦10,000 to ₦10,000, leg 2 allocates it into a settlement with a ₦150 fee (expected net ₦9,850), and leg 3 compares expected ₦9,850 to the bank's ₦9,700 and opens an exception for the ₦150 difference.
+
+---
+
+## 3. Tech decisions
+
+### 3.1 Repository and runtime layout
+
+- **Recommend:** pnpm workspaces monorepo (`apps/*`, `packages/*`), TypeScript strict, **Node 24 LTS** as the pinned baseline, with Node 26 (Active LTS since 28 Oct 2026) added to the CI matrix. Constraints verified: Fastify 5 needs Node 20 or newer, pg-boss needs Node 22.12 or newer, Node 22 reaches end of life on 30 Apr 2027, and Node 20 is already end of life. Prisma 7 and Better Auth support for Node 26 is not verified, which is why 24 is the baseline.
+- **Alternatives:** separate repositories per app (more isolation, but shared packages become published artifacts, which is overkill); Turborepo on top of pnpm.
+- **Why:** The API and worker must share domain and DB code. Workspaces make boundaries physical and visible.
+- **Build note:** shared packages are consumed as TypeScript source in development (via `tsx`) and built with `tsup` or `tsc` for production images. ESM versus CommonJS mismatches are the most common monorepo time sink, so pick ESM everywhere and settle it in the first hour. **Settled in T0.1 (ADR 0001):** ESM with `module: NodeNext`; TypeScript pinned to 6.0.3 because `typescript-eslint` does not support TypeScript 7 yet; one pnpm catalog in `pnpm-workspace.yaml` holds every shared tool version.
+- **Change my mind if:** workspace tooling costs more than it saves in week one.
+
+### 3.2 API framework: Fastify evaluation
+
+**Recommendation: Fastify 5.**
+
+| Criterion | Fastify | Express 5 | NestJS | Hono |
+| --- | --- | --- | --- | --- |
+| Schema-driven validation and serialization | Built in (JSON Schema; Zod via type provider) | None built in | Via pipes and class-validator or Zod add-ons | Via validators and middleware |
+| Typed routes from schemas | Yes, via type providers | Manual | Via decorators and DTO classes | Yes, via validators |
+| Plugin encapsulation (scoped parsers, hooks) | First-class | Middleware ordering only | Modules and DI | Middleware |
+| Logging | Pino integrated | Add-on | Add-on or built-in logger | Add-on |
+| Testing without a network | `inject()` built in | `supertest` add-on | Test module plus supertest | `app.request()` |
+| Raw body for HMAC verification | Scoped content-type parser per plugin | Needs verify callback on a global parser | Needs raw-body configuration | Available |
+| Hiring-market recognition | Moderate | Highest | High in enterprise roles | Growing |
+| Learning curve for you | Moderate | Low | Highest | Low |
+
+Why Fastify fits this project specifically:
+
+- **Webhook raw body.** Signature verification requires the exact raw bytes. Fastify lets you register a `Buffer` content-type parser **inside the webhook plugin only**, so every other route keeps normal JSON parsing. That is a clean, testable solution to a classic bug.
+- **Schema-first contracts.** Validation, TypeScript types and OpenAPI come from the same Zod schemas in `packages/contracts` (via `fastify-type-provider-zod` and `@fastify/swagger`). Version note: Fastify 5 requires full JSON schemas including the `type` property for plain JSON Schema usage, and type providers were split into separate validator and serializer types. Check the current compatibility of the Zod provider with your Zod major version before starting.
+- **Encapsulation matches the layering.** Plugins (auth, webhooks, uploads, matches, exceptions, admin) are scoped modules with their own hooks, which mirrors the use-case structure.
+- **`inject()`** makes API integration tests fast and network-free against a real Postgres.
+- **Security plugins** exist as maintained packages (`@fastify/helmet`, `@fastify/cors`, `@fastify/rate-limit`, `@fastify/multipart`).
+
+Honest trade-offs:
+
+- **Express** is more familiar to many interviewers and has the largest ecosystem, but gives you none of the schema discipline for free.
+- **NestJS** is probably the most recognized backend framework in in-house job listings, and its DI could host the `application` layer. It also brings decorators, DI container concepts and conventions that overlap with the layering you already have, and it will slow you down. If hiring signal matters more than architecture clarity, it is a legitimate alternative. I would still pick Fastify and be able to explain why.
+- **Hono** is lightweight and modern, but with a smaller ecosystem for the exact needs here (multipart, rate limiting, auth integration).
+- Fastify's plugin system and `decorate`/`register` ordering rules have a learning curve. Budget a day to get comfortable, and use Spike 3 to de-risk it.
+
+**Change my mind if:** Spike 3 shows the Zod type provider or auth integration creating friction beyond a day, or you decide NestJS exposure is a priority.
+
+### 3.3 Frontend and API contract
+
+- **Recommend:** `packages/contracts` contains Zod schemas for request bodies, query params, responses, error problem objects and job payloads. The API uses them as Fastify schemas. The frontend uses their inferred types and a thin typed fetch client (`apps/web/lib/api`) that validates responses in development.
+- **OpenAPI:** generated from the same schemas with `@fastify/swagger`. Served in non-production for exploration. A CI step regenerates it and fails if the committed copy is stale.
+- **Errors:** RFC 9457 problem details (`application/problem+json`) with stable machine-readable `code` values (for example `RECORD_ALREADY_MATCHED`, `VERSION_CONFLICT`, `FORBIDDEN`, `VALIDATION_FAILED`). The UI branches on `code`, never on message text. This directly serves the later UI work, which must tell error states apart.
+- **Versioning:** all routes under `/api/v1`.
+- **Pagination:** cursor-based with stable ordering on all list endpoints.
+- **Alternatives:** tRPC (excellent DX but couples frontend and backend and removes a language-neutral API, which hurts the simulator, CLI and portfolio story); GraphQL (overkill here); generated clients via `openapi-typescript` (a good later upgrade if drift bites).
+- **Change my mind if:** shared Zod types prove awkward for response shaping, in which case generate the client from OpenAPI instead.
+
+### 3.4 Authentication and sessions: Better Auth (decided)
+
+- **Decision:** Better Auth runs **inside the API** (Fastify), uses the Prisma adapter, owns the session tables in Postgres and sets an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie. Roles (`ADMIN`, `ANALYST`, `VIEWER`) live on the user.
+- **Verified from Better Auth's docs:**
+  - There is an official Fastify integration guide: a catch-all route forwards each request to `auth.handler` as a Fetch `Request` (headers converted with `fromNodeHeaders`), and routes read the session with `auth.api.getSession({ headers: fromNodeHeaders(request.headers) })`.
+  - ES modules are required (the guide lists ESM as a prerequisite), which matches the ESM-everywhere decision in 3.1.
+  - The Prisma adapter is a separate package, `@better-auth/prisma-adapter`. The documented setup uses Prisma 7, `@prisma/adapter-pg` and an explicit client output path. **Prisma 8 is not supported yet.** The Better Auth CLI can generate the Prisma schema but does not run migrations (you migrate with Prisma).
+  - The docs are published per version (1.6, and a 1.8 beta). Pin the stable release, not the beta.
+- **Not verified (decide in Spike 3):** how to store and enforce roles (an additional user field versus Better Auth's admin or access-control plugin), Better Auth's built-in rate limiting versus `@fastify/rate-limit`, whether `basePath` can be moved under `/api/v1`, and how the request body is passed to `auth.handler` after Fastify has parsed JSON.
+- **Single origin:** the reverse proxy serves web and API on one origin (`/api/*` to the API; a Next.js rewrite in development). First-party cookies, no CORS, a simpler CSRF story. Set Better Auth's base URL and trusted origins to that public origin. CORS stays disabled in the API.
+- **Next.js consumption:** server components forward the incoming `cookie` header to the API (`GET /api/v1/me`). Route protection in Next.js is for UX redirects only. **Authorization is always enforced in the API and `application`.**
+- **Fastify authentication hook:** resolves the session through `auth.api.getSession`, builds an `Actor { userId, role }` and passes it into every `application` call. The policy check runs in `application`.
+- **Auth tables:** Better Auth's tables live in the same database. Prisma owns the schema, so DATA_MODEL.md must include the Better Auth tables as generated and then extended with our role field. Do not hand-edit generated tables without re-generating.
+- **Alternatives (not chosen):** separate origins with CORS; bearer or JWT tokens in browser storage (rejected: XSS exposure); hosted auth such as Clerk; Auth.js.
+- **Change my mind if:** Spike 3 shows the Fastify integration or the Prisma 7 adapter cannot satisfy the cookie, role and test requirements.
+
+### 3.5 Database access: Prisma plus raw SQL
+
+- **Recommend:** Prisma for schema, migrations and ordinary queries. Hand-written SQL (`$queryRaw`) inside `packages/db` for locking, `SKIP LOCKED` claims, append-only audit enforcement and bulk operations. Triggers, partial unique indexes and role grants live in custom SQL migrations.
+- **Alternatives:** Drizzle or Kysely, or raw `pg`.
+- **Why:** Prisma is in your stack. The reconciliation guarantees come from constraints and locks in SQL, not from the ORM.
+- **Version pins (verified):** use **Prisma 7** (`prisma@7`, `@prisma/client@7`, `@prisma/adapter-pg@7`). Install them explicitly, because the default npm tags now resolve to a Prisma 8 release candidate that Better Auth's adapter does not support. Prisma 7 needs an explicit client output path and a `prisma.config.ts`. pg-boss's Prisma adapter requires Prisma 7 or newer with `@prisma/adapter-pg`.
+- **Interactive transactions (verified):** defaults are `maxWait` 2000 ms and `timeout` 5000 ms, configurable per call. `isolationLevel` supports `Serializable` on PostgreSQL (the default is `ReadCommitted`). A write conflict or deadlock surfaces as error `P2034`, which the docs show retrying. Prisma's docs warn to keep transactions short.
+- **Change my mind if:** Spike 1 shows Prisma interactive transactions are awkward under contention. Then move the matching write path to Kysely or raw `pg` inside `packages/db` only.
+
+### 3.6 Database
+
+- **Recommend:** PostgreSQL 17 or newer in Docker (pg-boss requires 13 or newer; its transactional-worker timeout uses `transaction_timeout`, available on 17 and newer). Confirm the current major versions when you pin the image. One database: application tables in `public` (see DATA_MODEL.md), and pg-boss in its own `pgboss` schema. Workers use a **direct** (non-transaction-pooled) connection.
+- **Extension and privileges (verified for pg-boss):** pg-boss needs the `pgcrypto` extension (created by a superuser if absent) and the `CREATE` privilege to create and maintain its schema. Plan a privileged migration step for deploys, and run the API and worker with a runtime role.
+- **Why:** Locks, partial unique indexes, triggers and roles are native Postgres features. Transaction-mode poolers interfere with long-lived worker behavior.
+- **Connection budget (new in v2):** two processes now hold pools (API and worker) plus pg-boss's own pool. Size each deliberately and document the total against the database's connection limit.
+
+### 3.7 Background jobs: pg-boss (conditional on Spike 2)
+
+- **Recommend:** **pg-boss** (docs site showed 12.40.0 on 30 Nov 2026; pin the exact version you test). Enqueue from the API and worker inside the business transaction with the per-call `db` option (`fromPrisma(tx)`), and write **idempotent handlers**, because delivery is at-least-once.
+- **Verified facts that shape the design:**
+  - Requirements: Node 22.12 or newer, PostgreSQL 13 or newer.
+  - The ORM adapters work per call (`boss.send(..., { db: fromPrisma(tx) })`). If the ORM transaction rolls back, the pg-boss operations done through it roll back too.
+  - `fromPrisma` cannot be used as the constructor-level `db` while `migrate` or `supervise` are enabled (both default to true), because Prisma rejects multi-statement queries. So pg-boss keeps its **own connection pool** (via a connection string), and Prisma transactions are passed in per call. Budget both pools.
+  - Constructor flags `supervise`, `schedule` and `migrate` all default to true. The API instance sets all three to false (send-only). The worker runs the full instance. Whether a send-only instance still needs `start()` is to be confirmed in Spike 2.
+  - A **transactional worker** (`work(name, { transactional: true }, handler)`) commits the handler's writes with the job's completion, but the handler receives pg-boss's own transaction (an `executeSql` interface), **not a Prisma transaction**. The transaction stays open as long as the handler runs.
+  - A dashboard package (`@pg-boss/dashboard`) and a CLI for migrations exist.
+  - The project site states it is maintained by one person. That is a dependency risk to record in an ADR.
+- **Design consequence:** do **not** use transactional workers with Prisma code. Handlers use ordinary workers: do the work in their own short Prisma transaction guarded by an idempotency key, then let pg-boss mark the job complete. A crash between the two causes a retry that is a no-op. Long work (imports) is chunked into many short jobs.
+- **Alternatives:** BullMQ plus Redis (dual-write gap unless you build an outbox); custom outbox plus poller (maximum control, reimplements retries, backoff, dead-lettering).
+- **Trade-offs:** queue traffic competes with application queries; less widely known than BullMQ; single-maintainer risk; the extra `pgcrypto` and `CREATE` privilege requirements.
+- **Change my mind if (Spike 2):** the Prisma adapter cannot reliably join the interactive transaction, or the send-only instance misbehaves. Then use an outbox table written in the business transaction with a relay that calls `boss.send`.
+
+### 3.8 Concurrency control (conditional on Spike 1)
+
+- **Recommend, in layers:** (1) `SELECT ... FOR UPDATE` in ascending id order, `SKIP LOCKED` for worker claims; (2) re-check state after locking; (3) a partial unique index on active match items by `(source_record_id, leg)` so the database rejects a record in two active matches **within the same leg** (a provider payment is legitimately active in two different legs; see DATA_MODEL.md); (4) a version column on records and exceptions for optimistic UI checks, surfaced as `VERSION_CONFLICT`.
+- **Alternatives:** `SERIALIZABLE` with retry on `40001`; optimistic-only with retry.
+- **Change my mind if:** Spike 1 shows deadlocks or heavy contention under locking.
+
+### 3.9 Webhook processing and settlement ingestion
+
+- **Recommend:** persist every verified webhook as an immutable `provider_event` (raw body, selected headers, dedupe key, received_at). Derive current provider transaction state through a monotonic state machine. Events that reference an unseen parent (a refund before its charge) are parked as `awaiting_dependency` and re-applied when the parent arrives.
+- **What arrives by webhook (verified):** Paystack documents `charge.success`, refund events (`refund.pending`, `refund.processing`, `refund.processed`, `refund.failed`), transfer events and dispute events. Flutterwave sends `charge.completed` and related events. **Neither documents a settlement webhook**, so settlements come through the pull flow (Flow E) or file import.
+- **Fastify specifics:** the webhook plugin registers a `Buffer` content-type parser for `application/json` scoped to that plugin, enforces a small body limit, and verifies the signature before any JSON parsing. It returns 200 for duplicates and for accepted events, and does the real work in the worker. Both providers say to acknowledge quickly and avoid long tasks in the handler, and both treat any non-200 as a failed delivery.
+- **Provider retry behavior (verified):** Paystack, with no 200 response: live mode retries every 3 minutes for the first 4 tries, then hourly for up to 72 hours (test mode: hourly for 10 hours, with a 30-second timeout per attempt). Flutterwave: retries 3 times at 30-minute intervals, and requests time out after 60 seconds. The simulator reproduces both schedules, because redelivery and delay are the point of the duplicate and out-of-order scenarios.
+- **Dedupe keys:** Paystack's official page does not document a unique delivery id, so use event type plus the data object's stable identifier (transaction id or reference, refund id) plus status, and confirm the exact fields against a real sandbox payload. Flutterwave v4 payloads carry a webhook `id` (prefix `wbk_`) and a `timestamp`. v3 payloads carry `event` and `data.id` (the docs also suggest comparing status to detect duplicates). **The signature is never a dedupe key:** Paystack re-signs every retry and resend with a new timestamp, so the same event arrives with different signatures.
+- **Re-verification before trust:** for charge events, Flutterwave's docs recommend re-querying its transaction verification endpoint and checking status, amount, currency and `tx_ref` before acting; this is a necessary compensating control for v3's unsigned body. Treat the webhook as a notification, not as proof.
+- **Alternative:** update provider rows directly from each event. Simpler, but loses replay and order-convergence tests.
+
+### 3.10 Matching engine
+
+- **Recommend:** a pure pipeline in `packages/domain`: candidate generation (reference, amount range, date window), scoring (reference equality, amount within tolerance, date proximity, fee-adjusted amount), decision (auto-apply when above threshold and unambiguous, otherwise review suggestion). Rules and thresholds are data (a config table with seeds), no editing UI in the MVP.
+- **Run model:** incremental runs triggered by new records, plus on-demand batch runs for a scope. Each run has an id, is idempotent and resumable, and reports counts.
+- **Change my mind if:** candidate retrieval is slow at 50,000 records. Then move candidate generation into SQL with supporting indexes.
+
+### 3.11 Validation
+
+- **Recommend:** Zod schemas in `packages/contracts`, used for API inputs and outputs, webhook payloads, import rows and job payloads. One source for runtime validation and types.
+
+### 3.12 Testing
+
+- **Recommend:**
+  - Vitest unit tests for `domain` (table-driven scenarios).
+  - Integration tests for `application` against a real PostgreSQL (Testcontainers or Compose) with no database mocks.
+  - **API tests with Fastify `inject()`** for routes, authentication, authorization matrix, validation errors, webhook signature and raw-body handling, upload limits.
+  - Property-style tests for invariants (shuffled event order converges, replay is a no-op).
+  - One Playwright flow across proxy, web, API and worker.
+- **Why:** the claims are about correctness under concurrency and replay, which only real-database tests can prove.
+
+### 3.13 Logging and observability
+
+- **Recommend:** Pino (Fastify's built-in logger) in the API and the same logger configuration in the worker. A correlation id is generated or accepted at the edge, logged on every line, carried in job payloads and stored on audit rows. `/healthz` (process alive) and `/readyz` (database reachable) on API and worker. A job-status page backed by pg-boss tables. Redact secrets and raw payloads in logs. Full metrics and tracing are post-MVP.
+
+### 3.14 Simulator
+
+- **Recommend:** deterministic scenario scripts driven by a seeded random generator. The CLI and the scenario panel call the **real** public endpoints: signed webhooks to `/api/webhooks/{provider}` and statement files to the import endpoint. The scenario panel calls Admin-only endpoints that enqueue simulator jobs. Fault injection (fail the next N jobs of a type, add handler delay) uses a `fault_injections` table consulted by a job wrapper, active only when `SIMULATOR_ENABLED=true`.
+- **Why:** the reliability demo is only convincing if every fault travels through production code paths.
+
+---
+
+## 4. Third-party services and cost
+
+The MVP needs **no paid or third-party service**. Everything runs locally with Docker Compose.
+
+| Component | Local | Hosted demo (optional) | Notes and what to verify |
+| --- | --- | --- | --- |
+| PostgreSQL | Docker | Managed Postgres or same VPS | Verify free-tier storage, connection caps and auto-pause behavior. Pausing or low connection caps affect two always-on processes. |
+| Next.js frontend | Docker or `pnpm dev` | Static/serverless host or container | Frontend-only, so serverless hosting is now feasible. It must proxy `/api/*` to keep one origin. |
+| Fastify API | Docker | Always-on container or VPS | Long-lived Node process. Free tiers that sleep need HTTP traffic to wake, which delays webhook handling. |
+| Worker | Docker | Always-on container or VPS | The constraint that decides hosting, as in v1. |
+| Reverse proxy | Caddy in Compose | Same | Open source. |
+| Auth library | None | None | Open source. |
+| Provider and bank | Simulated, including a mock provider settlement API | Simulated | Real provider docs are used only to model payloads, signatures, settlements and fees. A real Paystack or Flutterwave test-mode account is free to open (verify) and is useful once, to capture real signed sample webhooks for the fixtures. |
+
+**Cost recommendation:** Docker Compose remains the primary deliverable. **Verified from Render's own documentation (Dec 2026):** its free tier covers only static sites, web services, Postgres and Key Value (other service types, including background workers, are not free), free web services spin down after 15 minutes without inbound traffic, and free Postgres expires after 30 days, is limited to 1 GB and has no backups. So Render's free tier cannot run this design (a worker, a queue in the database, and a durable database). Other hosts (Fly.io, Railway, Oracle's free tier) were not checked. A small always-on VPS running the same Compose file is the realistic live-demo option. Its price varies by source and Hetzner published a price adjustment in June 2026 (one review reported about €3 a month in March, another comparison page about $4 a month, and a forum post about €7 later), so read the live price in the provider's console before ordering and do not budget from any of these numbers. A paid VPS also needs an international payment method and a region choice (the provider's data centres are in Europe, the USA and Singapore). Whether you want a live demo at all is a decision recorded in task T0b.13, with a 48-hour deployment rehearsal in T13.13 if yes.
+
+**Surprise-bill guards:** no autoscaling, no usage-metered add-ons, a hard monthly spend alert on any paid host.
+
+**Privacy:** synthetic data only.
+
+---
+
+## 5. Failure modes
+
+| Failure | Expected behavior | Design response |
+| --- | --- | --- |
+| Duplicate webhook delivery | Processed once in effect | Unique dedupe key, `ON CONFLICT DO NOTHING`, return 200 |
+| Webhook out of order | Same final state as in-order | Event log plus monotonic projection; park events awaiting a parent |
+| Invalid webhook signature | Rejected, not stored | 401, structured log, rate limit |
+| Body altered by a parser (signature mismatch) | Never happens silently | Scoped raw-body parser plus a regression test with a real signed sample |
+| Provider never sends an event | Missing record surfaces | "Missing in provider" exception from reconciliation |
+| API crashes after commit, before responding | Provider retries | Duplicate path handles it |
+| **API down, worker up (new)** | Workers keep draining jobs; webhooks retry at the provider | Providers retry non-2xx; the simulator exercises this case |
+| **Worker down, API up (new)** | Webhooks are accepted and queued; backlog visible | Transactional enqueue; job-age shown on the status page |
+| **Frontend and API version skew (new)** | Clear failure, not corruption | `/api/v1` versioning, contract tests, response validation in development |
+| Worker crashes mid-job | Job retried, no partial state | Short transactional handlers, idempotent effects, pg-boss expiry and retry |
+| Job fails repeatedly | Visible, not lost | Retries with backoff, dead-letter queue, status UI, audited manual retry |
+| Two workers pick the same candidate | One wins, other no-ops | `SKIP LOCKED`, locks, re-check, partial unique index |
+| Two analysts act on the same exception | Second gets a clear conflict | Version column, `VERSION_CONFLICT` problem response |
+| Import malformed or huge | Rejected or partially accepted with per-row errors | Multipart limits, streaming parse, per-row validation |
+| Same file imported twice | No duplicate records | Natural-key dedupe plus file content hash |
+| Database briefly unavailable | Requests fail, jobs resume | `/readyz`, retries, pg-boss reconnect behavior |
+| Connection pool exhausted (API plus worker plus queue) | Degrade, don't deadlock | Explicit pool sizes, timeouts, a burst test in Spike 2 |
+| Rate limiter state lost on API restart | Brief loosened limits | In-memory store accepted for a single instance; shared store needed before scaling out |
+| **Settlement sync fails or provider API unavailable (new)** | Gap is visible, not silent | Scheduled retries with backoff, last-successful-sync shown in the UI, "expected settlement missing" exception after the provider's usual window |
+| **Provider API credential invalid or rotated (new)** | Sync stops loudly | Health check on the credential, job failure surfaced in the job status UI, secret rotation procedure documented |
+| **Provider amount units differ (kobo versus decimal naira) (new)** | Never mis-scaled | One parser per provider adapter with fixture tests; never assume units across endpoints |
+| Amount rounding errors | Never | Integer minor units end to end |
+| Simulator abuse in production | Not possible | Env flag, Admin-only, audited |
+
+---
+
+## 6. Security boundaries
+
+**Trust boundaries**
+
+1. Internet to webhook endpoint: no session, authenticated only by signature. Body hostile until verified.
+2. Internet to proxy to API: authenticated users, role-checked.
+3. **Next.js server to API (new):** the Next.js server is **not trusted to authorize**. It forwards the user's cookie, and the API decides. Next.js holds no database credentials.
+4. Uploaded files: untrusted content, parsed defensively.
+5. Browser to server: client never trusted.
+6. API and worker to database: least privilege, ideally distinct DB roles (the API role cannot run migrations, and the audit table is insert and select only).
+
+**Signature verification (verified against the official docs on 30 Nov 2026):**
+
+*Paystack (re-verified against the current v2 documentation, 2 Dec 2026)*
+- **Preferred: `Paystack-Signature`.** Format `t=<unix seconds>,v1=<kid>:<signature>`. The signature is a lower-case hex **HMAC-SHA512 over `t`, then a dot, then the raw request body**, keyed with the **whole webhook signing secret** (`whsec_` prefix included). Test and live mode have **separate signing secrets**, generated on the Dashboard under Developers > API configuration > Webhook signing secret. Verification steps from the docs: read the raw bytes before any JSON parsing, reject if `t` is more than **300 seconds** from server time, compare with a constant-time comparison against **every** `v1` entry, accept if any matches, ignore fields you do not recognise, return 401 on no match.
+- **Rotation:** while a secret is being rotated (overlap of 1 hour, 24 hours, 3 days or 7 days) every webhook carries **two** `v1` signatures, one per secret. A leaked secret can be revoked and stops signing within a minute. So the server holds a **list** of signing secrets, not one.
+- **A retried or resent webhook is signed again with a new `t`**, which is why the 300-second window does not reject legitimate retries, and why the signature can never serve as a dedupe key.
+- **Fallback: `X-Paystack-Signature` (deprecated).** Hex HMAC-SHA512 of the raw body keyed with the secret key, no timestamp. It is still sent while the integration has a secret key. Accept it only when `Paystack-Signature` is absent. Docs warning: do not delete the secret key until your webhooks are confirmed to carry `Paystack-Signature` and your endpoint verifies it, or Paystack stops sending webhooks.
+- **Raw bytes.** The current docs state plainly that re-serialising parsed JSON breaks the signature (spacing, numbers such as `1.50`, escaped characters) and show raw-body handlers. This matches our scoped raw-body parser. It is still to be proven against a real capture (Spike 3, scenario 10).
+- **Configuration:** `PAYSTACK_WEBHOOK_SIGNING_SECRETS` (comma-separated, for rotation) and `PAYSTACK_SECRET_KEY` (the fallback header, plus the Verify Transaction and Settlements API calls). Both are server-only secrets in the API and worker environments.
+- **IP allowlist** (optional defense in depth): 52.31.139.75, 52.49.173.169, 52.214.14.220, the same for test and live. Only if the proxy passes the true client IP and you trust it. Never alone.
+- **Webhook Events API:** Paystack logs every delivery and lets you list, fetch and **resend** events. A resend is **not idempotent**, so it produces a duplicate that our dedupe key must absorb. Useful for recovery after downtime and as the model for the simulator's redelivery scenario.
+
+*Flutterwave v3 (legacy)*
+- Header `verif-hash`: **the secret hash you configured, sent as a static string**. Setting a secret hash is optional in the v3 docs, but we require one. It does not sign the body. Compare with a constant-time comparison (the docs' sample uses `timingSafeEqual`), and treat the payload as unverified until confirmed through Flutterwave's transaction verification endpoint (status, amount, currency, `tx_ref`).
+- Flutterwave says its source IP addresses are dynamic and recommends against strict IP allowlisting.
+
+*Flutterwave v4*
+- Header `flutterwave-signature`: a **Base64-encoded HMAC-SHA256 of the raw request body**, keyed with your secret hash. Setting a secret hash is required.
+- The v4 payload includes `type`, a webhook `id`, a `timestamp` (milliseconds) and `data`. Because the timestamp is inside the signed body, an **event-age check is meaningful for v4**.
+- **Documentation conflict:** the same v4 page also contains example snippets that compare the signature header directly to the secret hash, which contradicts its own HMAC description. Implement the HMAC method described in the main text and confirm it against a real v4 sandbox webhook before relying on it.
+- Which version to model: build the second adapter against **v4** (so the HMAC path is exercised twice, once per provider) unless your real-world use case is v3. Both versions can sit behind the same adapter interface.
+
+*Replay defense by provider*
+- Paystack `Paystack-Signature`: signed timestamp with the documented 300-second tolerance, plus dedupe.
+- Paystack `X-Paystack-Signature` (fallback) and Flutterwave v3: no signed timestamp, so use dedupe plus re-verification through the provider API for amounts that matter, plus a sanity check on event age where the payload has a time field.
+- Flutterwave v4: dedupe plus a signed-timestamp window.
+
+*Simulator*
+- The simulator signs with its own configured secrets using the same algorithms (the `t.`-prefixed HMAC-SHA512 with `Paystack-Signature`, including a two-signature rotation case and a stale timestamp case, the legacy `X-Paystack-Signature`, static `verif-hash` for Flutterwave v3, HMAC-SHA256 base64 for v4), so the real verification code is exercised.
+
+**Enforced on the server, never the client:** every role check, state transition, assignment rule, file limit, rate limit, and (post-MVP) maker-checker rule.
+
+**Roles**
+
+| Action | Viewer | Analyst | Admin |
+| --- | --- | --- | --- |
+| View transactions, matches, exceptions, audit | Yes | Yes | Yes |
+| Import files, run matching | No | Yes | Yes |
+| Assign, comment, resolve exceptions | No | Yes | Yes |
+| Manual match, unreconcile | No | Yes | Yes |
+| Manage users and config, use simulator, retry dead jobs | No | No | Yes |
+
+**API hardening baseline:** `@fastify/helmet` headers, `@fastify/rate-limit` on login and webhook routes, strict body-size limits per route, no CORS needed under the single-origin design (leave it disabled rather than permissive), trust-proxy configured correctly so client IPs and secure cookies behave behind Caddy, a central error handler that returns problem details without stack traces, OpenAPI docs disabled in production.
+
+**Audit:** written in the same transaction as the action. Append-only enforced twice: the application DB role has INSERT and SELECT only, and a trigger rejects UPDATE and DELETE. Optional later: hash chaining.
+
+**Secrets:** environment variables only. Webhook secrets, session secret and database URLs exist only in the API and worker. The web app receives none of them (no `NEXT_PUBLIC_` secrets). Different secrets per environment. `.env.example` committed, `.env` ignored.
+
+**Other controls:** CSV-injection escaping on exports, Content-Security-Policy on the frontend, dependency audit in CI.
+
+---
+
+## 7. Project structure
+
+```
+/
+  apps/
+    web/                    Next.js (UI only)
+      app/                  routes and layouts
+      components/
+      lib/api/              typed fetch client built on packages/contracts
+    api/                    Fastify
+      src/server.ts         build app, register plugins, listen, graceful shutdown
+      src/plugins/          auth, errors (problem+json), rate-limit, swagger, helmet
+      src/routes/           one folder per feature: transactions, matches,
+                            exceptions, imports, audit, admin, simulator
+      src/webhooks/         per-provider plugin: raw parser, verify, ingest
+      src/hooks/            request id, actor resolution
+    worker/                 Node entry point
+      src/handlers/         one file per job type
+      src/index.ts          start pg-boss, register handlers, graceful shutdown
+    simulator-cli/          CLI over packages/simulator
+  packages/
+    contracts/              Zod schemas: requests, responses, errors, job payloads
+    domain/                 money, matching, settlement, state machines
+    application/            use cases: imports, matching, exceptions,
+                            webhooks, audit, authz
+    db/                     prisma/, repositories, locking.ts, queue.ts
+    simulator/              scenarios, seeded generators, signers
+  tools/
+    lint/                   tests for the import boundary rules (a workspace package)
+  spikes/                   spike code and RESULT.md files (kept as evidence)
+  docs/                     REQUIREMENTS, ARCHITECTURE, DATA_MODEL, ADRs
+  pnpm-workspace.yaml       workspaces and the shared tool-version catalog
+  eslint.config.mjs         lint rules, including the boundary rules
+  tsconfig.base.json        shared strict TypeScript settings
+  docker-compose.yml        postgres, api, worker, web, proxy
+  Caddyfile
+  .github/workflows/        lint, typecheck, test, openapi-drift check
+```
+
+Where code belongs: anything that decides goes in `domain`; anything that orchestrates a transaction goes in `application`; anything that touches Postgres or the queue goes in `db`; anything that only translates HTTP, CLI or job input stays in `apps/*`; anything both sides of the HTTP boundary must agree on goes in `contracts`.
+
+Record real decisions as ADRs in `docs/adr/` (for example "Why a standalone Fastify API", "Why one origin", "Why pg-boss", "Why a partial unique index").
+
+---
+
+## 8. Decisions I can postpone
+
+- Final matching rule set and scoring weights.
+- Rule-builder UI, multi-tenancy, multi-currency.
+- Second provider adapter specifics (only the adapter interface is fixed).
+- Maker-checker (reserve a `requires_approval` concept).
+- Object storage for uploads (database storage for the MVP).
+- Generated OpenAPI client (hand-written typed client first).
+- Metrics, tracing, alerting.
+- Hash-chained audit.
+- Realtime updates (polling first).
+- Shared rate-limit store (needed only when running several API instances).
+- Hosting provider and live-demo plan (pricing and limits are re-checked at decision time; see section 10).
+- Whether settlement sync runs against real provider test-mode credentials or only against the simulator (the simulator path is required either way).
+
+---
+
+## 9. Architecture validation spikes (required)
+
+All spikes live in `/spikes`, are time-boxed, and finish with a written `RESULT.md` plus an ADR. Treat pass criteria as hard gates.
+
+### Spike 1: Concurrency control with Prisma and raw SQL
+
+**Question:** Can the intended locking strategy guarantee that no record is ever in two active matches under contention, using Prisma 7 with raw SQL where needed?
+
+**Time box:** 1 to 2 days.
+
+**Setup:** Postgres in Docker. Minimal tables: `source_records(id, amount, status, version)`, `matches(id, status)`, `match_items(match_id, source_record_id, allocated_amount)`, plus the partial unique index on `match_item(source_record_id, leg)` for active items (custom SQL migration; the real schema is in DATA_MODEL.md). Seed 1,000 records. A harness spawns N workers (2, 4, 8, 16) as separate processes, each repeatedly choosing random overlapping sets of 1 to 4 records and trying to match them.
+
+**Strategies compared:**
+
+1. `FOR UPDATE` in ascending id order plus re-check.
+2. Optimistic: version column, retry on conflict.
+3. `SERIALIZABLE` with retry on `40001`.
+4. Partial unique index only, no locking (proves the index is a safety net). DATA_MODEL.md's test suite already shows 20 concurrent writers with no locking yield exactly one committed match on PostgreSQL 16; repeat it through Prisma.
+5. `pg_advisory_xact_lock` keyed by record id (records are immutable, so row locks rewrite tuple headers for no benefit).
+
+**Measure:** double-matched records (must be 0), deadlocks, retries per success, throughput, p95 latency, raw SQL needed inside Prisma interactive transactions.
+
+**Also test:** interactive transaction timeout behavior; `FOR UPDATE SKIP LOCKED` through `$queryRaw` inside a transaction client.
+
+**Pass criteria:** zero double matches over at least 10,000 attempts for each candidate strategy; deadlocks caught and retried, none unhandled; chosen strategy sustains the target rate without retry storms.
+
+**Decision output:** primary strategy (expected: 1 plus the index). If Prisma is awkward under contention, move the matching write path to Kysely or raw `pg` inside `packages/db`.
+
+### Spike 2: Queue and transaction boundary (pg-boss versus outbox), from the API process
+
+**Question:** From a separate Fastify API process and a separate worker process, can a job be enqueued atomically with the business write, retried safely after a crash and dead-lettered cleanly, using pg-boss with Prisma? Does it beat an outbox-plus-poller?
+
+**Time box:** 1 to 2 days.
+
+**Part A: pg-boss with the Prisma adapter** (API process enqueues, worker process consumes)
+
+1. **Atomic enqueue (commit):** inside `prisma.$transaction`, insert a row and `boss.send(..., { db: fromPrisma(tx) })`. Job exists after commit.
+2. **Atomic enqueue (rollback):** throw after `send`. Neither row nor job exists.
+3. **Crash mid-job:** worker does a partial write, then `SIGKILL`. Job becomes available again after expiry, retry completes, effects applied once via an idempotency key.
+4. **Failure and retry:** handler throws N times. Verify retry count, backoff intervals, dead-letter arrival and manual re-queue.
+5. **Duplicate enqueue:** same business event twice. Verify singleton or dedupe keys, and that idempotent handlers cope when they fail.
+6. **Transactional worker mode:** confirm that writes made with Prisma inside a `transactional: true` handler are **not** part of the job's transaction (only SQL run through the handler's `tx.executeSql` is). Record the result as the evidence for the decision to use ordinary workers with idempotent handlers. Also test a 1 s and a 30 s handler to document the long-transaction cost.
+7. **Connections:** API in **send-only mode** (`supervise: false`, `schedule: false`, `migrate: false`), the worker in full mode, and pg-boss's own pool separate from Prisma's. Confirm whether the send-only instance still needs `start()`. Set pool sizes explicitly (a third-party summary reports a default pg-boss pool of 10, which is unverified) and confirm no exhaustion with the webhook route under a 200-request concurrent burst. Confirm the privileged-migration plan works: `pgcrypto` present, schema created by a privileged role, runtime roles lacking `CREATE`.
+8. **Environment compatibility:** Prisma 7, `@prisma/adapter-pg` and the current pg-boss work together in the monorepo; record exact versions.
+9. **Process separation:** stopping the worker leaves the API accepting and queueing; stopping the API leaves the worker draining.
+
+**Part B: outbox comparison.** Implement the minimum outbox (business write plus `outbox` row in one transaction, a poller with `FOR UPDATE SKIP LOCKED`, relay to `boss.send` or direct handling). Run scenarios 2 to 4. Record lines of code and failure modes left to you.
+
+**Pass criteria (pg-boss path):** scenario 2 shows no orphans; scenario 3 shows no lost job and no duplicated effect; scenario 4 shows configured retry, backoff and dead-lettering; scenario 7 shows no connection exhaustion; scenario 9 shows independent operation.
+
+**Decision output:** pg-boss with transactional enqueue if all pass; otherwise outbox plus pg-boss relay. ADR with measurements.
+
+### Spike 3 (new): Fastify API, raw-body webhooks and cross-process auth
+
+**Question:** Does the standalone Fastify design work end to end for the three riskiest HTTP concerns: exact-byte webhook signatures, cookie sessions across proxy, Next.js and API, and schema-driven contracts?
+
+**Time box:** 1 to 1.5 days (scenario 10 depends on account setup).
+
+**Scenarios:**
+
+1. **Raw-body HMAC:** a Fastify plugin with a scoped `Buffer` content-type parser verifies a Paystack-style HMAC-SHA512 signature over a real sample payload. Confirm: valid signature passes; one changed byte fails; a re-serialized body (different whitespace or key order) is detected as a mismatch if hashed wrongly; other routes still parse JSON normally; oversize bodies are rejected.
+2. **Duplicate and replay:** send the same signed body twice. The second returns 200 and creates no second event (use a stub store, the real one comes with Spike 2).
+3. **Better Auth integration:** mount Better Auth in Fastify using its documented catch-all handler pattern with `@better-auth/prisma-adapter` on Prisma 7 (pinned, with an explicit output path). Sign in, receive an `HttpOnly` `SameSite=Lax` cookie, and call a protected route through `auth.api.getSession`. Confirm logout invalidates the session server-side, the request body reaches `auth.handler` intact after Fastify's JSON parsing, roles can be stored and enforced (additional user field versus the admin or access-control plugin), the base path can sit under the chosen prefix, and rate limiting works. Record exact versions.
+4. **Single origin:** run Caddy (or a Next.js rewrite) so the browser sees one origin. Confirm no CORS is needed and the cookie is first-party.
+5. **Next.js server component to API:** a server component forwards the `cookie` header to `/api/v1/me` and renders the user. Confirm an anonymous request is rejected by the API, not just redirected by Next.js.
+6. **Contract:** one route with Zod request and response schemas from `packages/contracts`. Confirm validation errors return problem details with a stable `code`, response serialization strips unknown fields, and the generated OpenAPI matches. Record the Fastify, type-provider and Zod versions that work together.
+7. **Uploads:** `@fastify/multipart` with file-size and file-count limits; confirm oversize uploads are rejected before being buffered fully.
+8. **Tests:** the same flows covered with Fastify `inject()`, with no network.
+9. **Rate limiting and trust proxy:** login rate limit keyed by client IP works behind Caddy, and `Secure` cookies are issued correctly behind TLS termination.
+10. **Real signature fixtures (new):** open free test-mode accounts with Paystack and Flutterwave, capture at least one real signed webhook from each (Paystack `charge.success` with a generated test signing secret so it carries `Paystack-Signature`, Flutterwave v4 `charge.completed`, and a v3 one if you will support v3), and store them as fixtures. Verify them with the production verification code. This settles the open questions: that the Paystack `t.` plus raw-body construction and the 300-second window work on a real capture (including a rotation overlap with two `v1` entries), the Flutterwave v4 HMAC-versus-static-header documentation conflict, and each provider's real dedupe identifiers.
+
+**Pass criteria:** all ten scenarios pass with recorded versions; auth requires no tokens in browser storage; no route accepts a request that the API's policy would deny.
+
+**Decision output:** confirm Fastify and the auth library, or select the fallback (different auth library, or NestJS if the plugin model proves too costly).
+
+### What the spikes change
+
+| Outcome | Architecture change |
+| --- | --- |
+| Spike 1 passes with locking plus index | Section 3.8 stands |
+| Spike 1 shows Prisma friction | Matching write path moves to Kysely or raw `pg` in `packages/db` |
+| Spike 1 shows lock contention | Evaluate `SERIALIZABLE` with retry, or partition matching runs by scope |
+| Spike 2 passes | Section 3.7 stands |
+| Spike 2 adapter failure | Outbox plus relay becomes the enqueue path; handlers stay idempotent |
+| Spike 3 passes | Sections 3.2, 3.3 and 3.4 stand |
+| Spike 3 auth friction | Swap auth library, or implement sessions on audited primitives; the single-origin design stays |
+| Spike 3 Fastify friction beyond a day | Reconsider NestJS or Express with explicit validation |
+| Any spike exposes a hosting or pooling constraint | Revisit sections 3.6 and 4 |
+
+---
+
+## 10. Verification log (official sources, 30 Nov 2026)
+
+Status key: **Verified** = read in the official documentation or the project's own README. **Partial** = official source says part of it. **Unverified** = not confirmed from an official source; must be checked at the stated point.
+
+| Item | Status | What the source says | Remaining action |
+| --- | --- | --- | --- |
+| Paystack webhook signature (current) | Verified | `Paystack-Signature: t=<unix>,v1=<kid>:<hex>`; HMAC-SHA512 over `t` + `.` + raw body, keyed with the whole `whsec_` signing secret; 300-second tolerance; two `v1` entries during rotation; separate test and live secrets | Capture and verify a real test-mode webhook (Spike 3.10) |
+| Paystack legacy signature | Verified (deprecated) | `X-Paystack-Signature`: HMAC-SHA512 of the raw body keyed with the secret key, no timestamp, sent while a secret key exists | Fallback only. Do not delete the secret key before the new header is confirmed |
+| Paystack retries, timeout and IPs | Verified | Live: every 3 minutes for 4 tries, then hourly up to 72 hours. Test: hourly for 10 hours. 30-second timeout per attempt. Three source IPs, same for test and live | None |
+| Paystack webhook events API | Verified | List, fetch and resend delivered events. Resend is not idempotent | Use for recovery and to model the simulator's redelivery |
+| Paystack local testing | Verified | Tunnel (ngrok or cloudflared). The test webhook URL is saved under Developers > API configuration and is separate from the live URL | Week-1 setup |
+| Paystack event identifiers | Partial | Event list documented; no unique delivery id documented | Confirm fields with real payloads (Spike 3.10) |
+| Paystack has no settlement webhook | Verified (by absence) | Documented events include charge, refund, transfer, dispute; none for settlement | None |
+| Paystack Settlements API | Verified | `GET /settlement` and a settlement's transactions (`/settlement/:id/transactions`, or `/transaction?settlement=`); fields include total processed, fees, effective amount, deductions, settlement date, status (success, processing, pending, failed) | Confirm amount units in sandbox |
+| Flutterwave v3 `verif-hash` | Verified | Static secret hash in the header; optional; does not sign the body | Re-verify via transaction verify endpoint |
+| Flutterwave v4 `flutterwave-signature` | Partial | Base64 HMAC-SHA256 of the raw body, keyed with the secret hash; payload has `id`, `timestamp`, `type`; page also contains contradicting example snippets | Confirm against a real v4 sandbox webhook (Spike 3.10) |
+| Flutterwave retries and timeout | Verified | 3 retries, 30 minutes apart; 60 second timeout; dynamic IPs, so avoid IP allowlisting | None |
+| Flutterwave Settlements API | Verified | v3 `GET /v3/settlements` and `/v3/settlements/{id}`: gross, app_fee, merchant_fee, chargeback, refund, stampduty_charge, net_amount, transaction_count, status, due and processed dates, included transactions; v4 has a settlement resource; amounts are decimal | Confirm v4 field names when modeling v4 |
+| pg-boss version and requirements | Verified | Docs site showed 12.40.0; Node 22.12 or newer; PostgreSQL 13 or newer | Pin the exact version at project start |
+| pg-boss Prisma adapter | Verified | Requires Prisma 7 or newer with `@prisma/adapter-pg`; per-call `db: fromPrisma(tx)`; rollback rolls the job back; not usable as constructor `db` with default `migrate` or `supervise` | Exercise in Spike 2 |
+| pg-boss send-only flags | Partial | `supervise`, `schedule`, `migrate` default true and can be set false | Whether `start()` is still required (Spike 2) |
+| pg-boss transactional worker | Verified | Handler gets pg-boss's transaction; open for the handler's duration; not a Prisma transaction | Spike 2 scenario 6 |
+| pg-boss privileges | Verified | Needs `pgcrypto` and `CREATE` on the database | Plan migration role |
+| pg-boss default pool size | Unverified | Only a third-party summary says 10 | Set explicitly |
+| Prisma 7 transactions | Verified | `maxWait` default 2000 ms, `timeout` default 5000 ms, `Serializable` supported on PostgreSQL, `P2034` on conflict | Measure in Spike 1 |
+| Prisma versions | Verified (via Better Auth docs) | Prisma 8 not supported by Better Auth's adapter; npm tags resolve to a Prisma 8 RC; install Prisma 7 explicitly | Pin at project start |
+| Better Auth with Fastify | Verified | Official Fastify guide: catch-all handler and `auth.api.getSession` with `fromNodeHeaders`; ESM required | Spike 3 |
+| Better Auth with Prisma | Verified | `@better-auth/prisma-adapter`; Prisma 7 plus `@prisma/adapter-pg`; schema generation supported, migration not | Spike 3 |
+| Better Auth roles, base path, rate limits | Unverified | Not confirmed in the pages read | Spike 3 |
+| Fastify 5 | Verified | Requires Node 20 or newer; stricter JSON Schema requirements; split type-provider validator and serializer types | Pin current patch version |
+| `fastify-type-provider-zod` | Verified | Versions 5.x and newer need Zod 4 and Fastify 5; a 6.1.0 release exists; works with `@fastify/swagger` | Follow its README for the Zod import path; pin versions |
+| `@fastify/helmet`, `cors`, `rate-limit`, `multipart`, `swagger` | Unverified | Seen only in secondary summaries and examples | Pin and record versions in Spike 3 |
+| Node.js | Verified | Node 26 Active LTS since 28 Oct 2026; 24 Maintenance LTS to 30 Apr 2028; 22 to 30 Apr 2027; 20 end of life | Confirm Prisma 7 and Better Auth on 24 and 26 in CI |
+| TypeScript 7 with typescript-eslint | Verified (3 Dec 2026, npm registry) | npm `latest` is TypeScript 7.0.2; typescript-eslint 8.74.0 declares support for TypeScript `>=4.8.4 <6.1.0` | Pinned TypeScript 6.0.3 (ADR 0001). Re-check when typescript-eslint supports 7 |
+| PostgreSQL major version | Unverified | pg-boss needs 13 or newer; no independent check of the current major | Confirm when pinning the Docker image |
+| Render free tier | Verified | Only static sites, web services, Postgres and Key Value are free. Free web services spin down after 15 minutes idle. Free Postgres expires after 30 days, 1 GB, no backups, no managed pooling. Workers are not free | None. Ruled out for this design |
+| Other free tiers (Fly.io, Railway, Oracle) | Unverified | Not read from their own pages | Read before any decision (task T0b.13) |
+| VPS pricing (for example Hetzner) | Unverified | Sources disagree and the provider announced a price adjustment in June 2026 | Read the live price in the console before ordering |
+| Provider fee schedules for the simulator | Unverified | The Paystack and Flutterwave settlement samples show fee and net fields, not the schedule | Link the provider's own pricing page in the repo when modeling fees; keep fees as configuration |
