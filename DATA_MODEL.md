@@ -1047,7 +1047,7 @@ Other indexes exist for assignee queues, per-run matches, parked refunds (`provi
 | --- | --- | --- |
 | 0001_roles_and_extensions | superuser or infrastructure, once | roles, `pgcrypto`, schema privileges |
 | 0002_enums | owner | enumerated types |
-| (Prisma/Better Auth) | owner | generated `user`, `session`, `account`, `verification` plus `role`, `isActive` |
+| (Prisma/Better Auth) | owner | generated `user`, `session`, `account`, `verification` plus `role`, `isActive`. Until Spike 3 a placeholder migration built from the kit's test stub stands in (ADR 0004) |
 | 0003_auth_constraints | owner | role CHECK on `user` |
 | 0004_reference_tables | owner | accounts, rulesets, runs |
 | 0005_ingestion_tables | owner | imports, events, provider transactions |
@@ -1061,16 +1061,20 @@ Other indexes exist for assignee queues, per-run matches, parked refunds (`provi
 | 0013_ui_contract | owner | reference numbers, sync state, worker heartbeat |
 | seed_dev | owner, development only | the dataset in 8.3 |
 
-### 8.2 How this fits Prisma (decision, with open verification)
+In the repository each file above is a Prisma migration folder under `packages/db/prisma/migrations`, holding the SQL unchanged inside a `SET ROLE recon_owner` wrapper (ADR 0004). `seed_dev` is not a migration: `pnpm db:suite` loads it.
 
-Prisma's schema file describes tables, columns, enums, relations and ordinary indexes. A lot of what makes this design safe is outside that vocabulary: partial unique indexes, CHECK constraints, triggers, functions, RLS, grants and roles. The plan:
+### 8.2 How this fits Prisma (decision, with verification in progress)
 
-1. Model the tables in `schema.prisma` and let Prisma generate the base DDL.
-2. Create each migration with `prisma migrate dev --create-only`, then **edit the SQL** to add the parts Prisma cannot express, using the files in this document.
-3. Never let `prisma migrate dev` auto-generate a migration that drops those extras. Run `prisma migrate diff` in CI to detect drift.
-4. Treat the SQL files here as the authoritative target DDL. If Prisma's generated DDL differs in a column type or constraint name, fix the Prisma model, not the guard.
+Prisma's schema file describes tables, columns, enums, relations and ordinary indexes. A lot of what makes this design safe is outside that vocabulary: partial unique indexes, CHECK constraints, triggers, functions, RLS, grants and roles. The plan, settled in task T0.4 (ADR 0004) and replacing the earlier model-first plan:
 
-**Unverified (confirm in Spike 3 or the first slice):** whether Prisma 7 can declare partial unique indexes, CHECK constraints and generated columns natively (this document assumes not and uses custom SQL), how it represents the `txid bigint DEFAULT txid_current()` column (declare it with a `dbgenerated` default), how it handles the composite foreign keys onto `(id, kind)` and `(id, leg)` unique constraints, and the interaction between custom-SQL-only objects and shadow database drift checks.
+1. The SQL files in this document, and the same files in `db-kit/`, are the authoritative DDL. Each becomes a Prisma migration folder (`packages/db/prisma/migrations`) holding the SQL unchanged, wrapped in `SET ROLE recon_owner;` and `RESET ROLE;`. The folders are made by hand: `prisma migrate dev` needs a shadow database and the owner login cannot create databases.
+2. Prisma applies them with `prisma migrate deploy` as the owner login. `prisma db pull` then produces the models in `schema.prisma`: the models are derived from the database, not the other way round.
+3. Never let `prisma migrate dev` or `prisma db push` generate DDL for this database. How drift is detected, and what Prisma ignores, is recorded in `docs/prisma-drift.md`.
+4. Three copies of the SQL exist (this document, `db-kit/`, the Prisma migrations). Tests keep them identical, and the 84 checks run on a database built by Prisma (`pnpm db:suite`).
+
+**Verified (T0.4 phase 1, PostgreSQL 16):** the 13 migration files, applied as the owner login one session per file, pass all 84 checks and produce a schema identical to the kit's own build.
+
+**Unverified until T0.4 phase 2 is recorded in `docs/prisma-drift.md`:** whether Prisma 7 can declare partial unique indexes, CHECK constraints and generated columns natively (this document assumes not and uses custom SQL), how it represents the `txid bigint DEFAULT txid_current()` column (declare it with a `dbgenerated` default), how it handles the composite foreign keys onto `(id, kind)` and `(id, leg)` unique constraints, how `SET ROLE` and `RESET ROLE` behave inside Prisma's migration session, and what `prisma migrate diff` can and cannot see of the custom-SQL-only objects.
 
 ### 8.3 Seed data
 
@@ -1401,4 +1405,4 @@ These were real defects in my own first version of the SQL, found by running it.
 
 ## 13. Files delivered with this document
 
-`db-kit/` contains `migrations/` (0001 to 0013 and `seed_dev.sql`), `test/` (`apply.sh`, `run_tests.sh` and a stub of the Better Auth tables for testing only), and a short README. The scripts were run in my sandbox using the local `postgres` superuser; adapt the `su postgres -c "psql ..."` calls to your own connection (any superuser on a scratch database named `recon`).
+`db-kit/` contains `migrations/` (0001 to 0013 and `seed_dev.sql`), `test/` (`apply.sh`, `run_tests.sh` and a stub of the Better Auth tables for testing only), and a short README. The scripts were run in my sandbox using the local `postgres` superuser; adapt the `su postgres -c "psql ..."` calls to your own connection (any superuser on a scratch database named `recon`). In the repository the kit lives in `db-kit/`; `test/run_tests.sh` reads its database name from `SUITE_DB` (default `recon`), and `pnpm db:suite` runs it on a Prisma-built scratch database (ADR 0004).

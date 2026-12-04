@@ -25,6 +25,8 @@ pnpm test
 | `pnpm db:verify`    | Role and privilege checks inside the running database container            |
 | `pnpm db:generate`  | Regenerate the Prisma client (run it after changing the schema)             |
 | `pnpm db:check`     | Connect through Prisma with both URLs and check what each login may do      |
+| `pnpm db:migrate`   | Apply the Prisma migrations to the dev database (`prisma migrate deploy`)   |
+| `pnpm db:suite`     | Build a scratch database with Prisma and run the 84 db-kit checks on it     |
 
 ## Database (Postgres in Compose)
 
@@ -66,6 +68,23 @@ pnpm db:check       # with the database up; expect: RESULT: 9 passed, 0 failed
 - `pnpm db:check` prints "`../../.env` not found" when there is no `.env`. Harmless.
 
 See `docs/adr/0003-prisma-setup.md` for why.
+
+## Schema and the db-kit suite
+
+The schema is 13 Prisma migration folders in `packages/db/prisma/migrations`, each holding a
+db-kit SQL file unchanged. `pnpm db:migrate` applies them to the dev database.
+
+`pnpm db:suite` proves the Prisma-built schema is right. It drops and recreates a separate scratch
+database called `recon_suite` (never the dev database), applies migration 0001, runs
+`prisma migrate deploy`, loads the seed and runs the 84 checks. A passing run ends with `PASS`.
+
+- `pnpm db:suite --build-only` stops after the seed. `--tests-only` runs the checks on the existing
+  scratch database. The checks insert fixtures, so a fresh build can be tested once.
+- `pnpm db:suite --mutate <name>` applies one named schema change to the scratch database, and
+  `pnpm db:suite --prisma <args>` runs the Prisma CLI against it. Both exist for the drift
+  experiments in `docs/prisma-drift.md`.
+- Never run `prisma migrate dev` or `prisma db push` here. They need a shadow database or would
+  rewrite the schema, and the migrations are hand-made SQL.
 
 ## Layout
 

@@ -113,8 +113,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: `prisma validate` and `prisma generate` succeed and a script (`pnpm db:check`) connects as `recon_api_login` (a member of `recon_api`).
   - Needs: T0.2
 - [ ] **T0.4. Apply the db-kit SQL through Prisma migrations** (3h) **RISKY** **NEW**
-  - Build: SQL-first: create migrations with `--create-only` containing db-kit 0002 to 0013, then `prisma db pull` to produce the models. Test what `prisma migrate diff` does with partial indexes, CHECKs, triggers and generated columns.
-  - Done when: The db-kit suite (84 checks) passes on the Prisma-built database. A written note records exactly how drift is detected and what Prisma ignores.
+  - Build: SQL-first: hand-made migration folders (no shadow database: `migrate dev --create-only` needs one and the owner login cannot create databases) holding db-kit 0002 to 0013 unchanged, plus a placeholder migration for the Better Auth tables that T0b.3 replaces, applied with `prisma migrate deploy`; then `prisma db pull` to produce the models. Test what `prisma migrate diff` does with partial indexes, CHECKs, triggers and generated columns (the experiments are in `docs/prisma-drift.md`).
+  - Done when: The db-kit suite (84 checks) passes on the Prisma-built database (`pnpm db:suite`). A written note (`docs/prisma-drift.md`) records exactly how drift is detected and what Prisma ignores.
   - Needs: T0.3
 - [ ] **T0.5. CI pipeline** (2.5h)
   - Build: GitHub Actions: install, lint, type-check, unit tests, and the db-kit suite against a Postgres service container.
@@ -179,7 +179,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Needs: S0
 - [ ] **T0b.3. Spike 3C: roles, base path, rate limit** (3h) **RISKY** **NEW**
   - Build: Find out how to store and enforce `role` and `isActive`, whether the base path can move, how the body reaches `auth.handler` after Fastify parsed it, and Better Auth rate limiting versus `@fastify/rate-limit`. Compare generated column names with the db-kit stub.
-  - Done when: Written answers for each unknown. Migration 0003 and the grants match the real generated tables.
+  - Done when: Written answers for each unknown. Migration 0003 and the grants match the real generated tables. The placeholder auth migration (`20261204000025_auth_placeholder`) is replaced by a follow-up migration with the real generated tables, and `pnpm db:suite` still reports 84 passed.
   - Needs: T0b.2
 - [ ] **T0b.4. Spike 3D: single origin and Next forwarding** (2.5h) **NEW**
   - Build: Caddy in front, a Next server component forwards the `cookie` header to `/me`.

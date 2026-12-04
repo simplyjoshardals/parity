@@ -532,6 +532,7 @@ The MVP needs **no paid or third-party service**. Everything runs locally with D
   docker-compose.yml        postgres, api, worker, web, proxy
   .env.example              dev-only placeholders; copy to .env (never commit .env)
   infra/postgres/           init/ (migration 0001, dev login roles) and verify/ (role checks)
+  db-kit/                   the schema SQL and the 84 database checks (pnpm db:suite runs them)
   Caddyfile
   .github/workflows/        lint, typecheck, test, openapi-drift check
 ```

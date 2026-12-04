@@ -10,7 +10,9 @@
     "generate": "prisma generate",
     "postinstall": "prisma generate",
     "db:check": "tsx --env-file-if-exists=../../.env scripts/check-connection.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:suite": "tsx --env-file-if-exists=../../.env scripts/run-suite.ts",
+    "migrate": "prisma migrate deploy"
   },
   "devDependencies": {
     "@types/node": "catalog:",

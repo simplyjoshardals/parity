@@ -14,7 +14,9 @@
     "test": "vitest run",
     "db:verify": "docker compose exec -T db bash /verify/verify.sh",
     "db:generate": "pnpm --filter @parity/db generate",
-    "db:check": "pnpm --filter @parity/db db:check"
+    "db:check": "pnpm --filter @parity/db db:check",
+    "db:suite": "pnpm --filter @parity/db db:suite",
+    "db:migrate": "pnpm --filter @parity/db migrate"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

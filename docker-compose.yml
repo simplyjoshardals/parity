@@ -21,6 +21,8 @@ services:
       # Init scripts run once, on an empty volume. After editing them: docker compose down -v
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
       - ./infra/postgres/verify:/verify:ro
+      # The db-kit suite (pnpm db:suite runs it inside this container).
+      - ./db-kit:/db-kit:ro
     healthcheck:
       # -h 127.0.0.1 forces TCP. During first-time init the image runs a temporary server that
       # listens on the unix socket only, so a socket check would report "ready" too early.
