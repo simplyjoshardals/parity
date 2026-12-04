@@ -943,7 +943,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON worker_heartbeat                      TO
 
 ### 5.2 Who can touch each table (database level)
 
-The three runtime roles are NOLOGIN group roles. Real login roles inherit from them. `recon_owner` owns every object, runs migrations, and is never used by a running process.
+The three runtime roles are NOLOGIN group roles. Real login roles inherit from them. In the Compose dev stack, `infra/postgres/init/02-dev-login-roles.sh` creates `recon_api_login`, `recon_worker_login`, `recon_readonly_login` and `recon_owner_login`; the migration login runs `SET ROLE recon_owner` first so new objects belong to `recon_owner` (checked by `pnpm db:verify`). `recon_owner` owns every object, runs migrations, and is never used by a running process.
 
 | Table | `recon_api` | `recon_worker` | `recon_readonly` |
 | --- | --- | --- | --- |

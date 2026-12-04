@@ -530,6 +530,8 @@ The MVP needs **no paid or third-party service**. Everything runs locally with D
   eslint.config.mjs         lint rules, including the boundary rules
   tsconfig.base.json        shared strict TypeScript settings
   docker-compose.yml        postgres, api, worker, web, proxy
+  .env.example              dev-only placeholders; copy to .env (never commit .env)
+  infra/postgres/           init/ (migration 0001, dev login roles) and verify/ (role checks)
   Caddyfile
   .github/workflows/        lint, typecheck, test, openapi-drift check
 ```

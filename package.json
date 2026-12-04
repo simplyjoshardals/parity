@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:verify": "docker compose exec -T db bash /verify/verify.sh"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

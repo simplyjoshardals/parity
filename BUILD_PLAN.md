@@ -104,13 +104,13 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: pnpm workspaces (`apps/web`, `apps/api`, `apps/worker`, `packages/*`), TypeScript strict, ESM everywhere, ESLint with boundary rules (tested in `tools/lint`), Prettier.
   - Done when: `pnpm -r typecheck` passes. Lint fails if `apps/web` imports `db`, `application` or `domain`.
   - Needs: -
-- [ ] **T0.2. Postgres in Compose with roles** (2h)
-  - Build: Compose service for PostgreSQL 17 with a volume and an init step that runs migration 0001 (roles, extensions).
+- [x] **T0.2. Postgres in Compose with roles** (2h)
+  - Build: Compose service for PostgreSQL 17 with a volume and an init step that runs migration 0001 (roles, extensions) and creates a dev LOGIN role for each group role (see ADR 0002).
   - Done when: `docker compose up db` is healthy and `recon_owner`, `recon_api`, `recon_worker`, `recon_readonly` exist.
   - Needs: T0.1
 - [ ] **T0.3. Prisma 7 setup** (3h) **RISKY** **NEW**
-  - Build: Install Prisma 7 explicitly (not the default tag), `prisma.config.ts`, `@prisma/adapter-pg`, explicit client output path, `DATABASE_URL` and a separate migration URL for the owner role.
-  - Done when: `prisma validate` and `prisma generate` succeed and a script connects as `recon_api`.
+  - Build: Install Prisma 7 explicitly (not the default tag), `prisma.config.ts`, `@prisma/adapter-pg`, explicit client output path, `DATABASE_URL` (as `recon_api_login`) and a separate migration URL for the owner role (`recon_owner_login`, then `SET ROLE recon_owner`).
+  - Done when: `prisma validate` and `prisma generate` succeed and a script connects as `recon_api_login` (a member of `recon_api`).
   - Needs: T0.2
 - [ ] **T0.4. Apply the db-kit SQL through Prisma migrations** (3h) **RISKY** **NEW**
   - Build: SQL-first: create migrations with `--create-only` containing db-kit 0002 to 0013, then `prisma db pull` to produce the models. Test what `prisma migrate diff` does with partial indexes, CHECKs, triggers and generated columns.

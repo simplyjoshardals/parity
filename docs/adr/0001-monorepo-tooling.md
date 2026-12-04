@@ -41,4 +41,4 @@ a document.
   caught when it spells `packages/` or `apps/` (`../../../packages/db`). One that climbs out of a
   folder without naming the target (`../../api` from inside `apps/web`) is not caught. If that
   ever matters, add a path-resolving rule such as `import-x/no-restricted-paths`.
-- Not yet verified on Node 24: the checks were run on Node 22.23 with `engine-strict` off.
+- Verified on Node 24 and on Node 22.23 (3 Dec 2026).
