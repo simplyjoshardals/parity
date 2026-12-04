@@ -2,6 +2,7 @@ node_modules
 dist
 .next
 coverage
+packages/db/src/generated
 pnpm-lock.yaml
 db-kit.zip
 repomix-output.xml

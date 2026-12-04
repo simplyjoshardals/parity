@@ -7,10 +7,27 @@ packages:
 # so a version can never drift between workspaces. Versions are exact on purpose.
 catalog:
   "@eslint/js": 10.0.1
+  "@prisma/adapter-pg": 7.10.1
+  "@prisma/client": 7.10.1
   "@types/node": 24.19.4
   eslint: 10.16.0
   eslint-config-prettier: 10.1.9
   prettier: 3.10.1
+  prisma: 7.10.1
+  tsx: 4.23.15
   typescript: 6.0.3
   typescript-eslint: 8.74.0
   vitest: 5.1.2
+
+# pnpm 12 refuses to install until every dependency that ships an install script is allowed or
+# denied on purpose. All three are denied, because install scripts run vendor code on your machine.
+# - @prisma/engines: its postinstall fetches Prisma's engine binaries. Skipped, the Prisma CLI
+#   fetches the schema engine the first time you run a prisma command (seen in testing).
+# - prisma: has a preinstall hook (not audited). validate and generate work without it.
+# - esbuild (pulled in by tsx): its script only handles its own platform binary. tsx ran fine
+#   without it in testing.
+# Revisit prisma and @prisma/engines when Docker images are built (T0.5 and later).
+allowBuilds:
+  "@prisma/engines": false
+  esbuild: false
+  prisma: false

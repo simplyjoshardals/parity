@@ -7,11 +7,20 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "generate": "prisma generate",
+    "postinstall": "prisma generate",
+    "db:check": "tsx --env-file-if-exists=../../.env scripts/check-connection.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "typescript": "catalog:",
     "@types/node": "catalog:",
+    "prisma": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "catalog:",
+    "@prisma/client": "catalog:"
   }
 }

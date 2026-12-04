@@ -12,7 +12,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "db:verify": "docker compose exec -T db bash /verify/verify.sh"
+    "db:verify": "docker compose exec -T db bash /verify/verify.sh",
+    "db:generate": "pnpm --filter @parity/db generate",
+    "db:check": "pnpm --filter @parity/db db:check"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

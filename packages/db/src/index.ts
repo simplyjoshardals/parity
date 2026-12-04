@@ -1,2 +1,16 @@
-// Placeholder so the workspace typechecks. Real code arrives in later tasks.
-export {};
+export { createPrismaClient, PrismaClient } from "./client.js";
+export {
+  classifyDatabaseError,
+  describeDatabaseEnvError,
+  parseDatabaseEnv,
+  redactSecrets,
+  redactUrl,
+} from "./database-env.js";
+export type {
+  DatabaseFailure,
+  DatabaseFailureKind,
+  DatabaseEnv,
+  DatabaseEnvError,
+  DatabaseEnvResult,
+  DatabaseVariable,
+} from "./database-env.js";

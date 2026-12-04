@@ -1,0 +1,13 @@
+// The connection URL is not set here. In Prisma 7 the CLI reads it from prisma.config.ts
+// (MIGRATION_DATABASE_URL), and the running app passes its own URL to the driver adapter
+// (see src/client.ts). No models yet: T0.4 adds them.
+
+generator client {
+  provider = "prisma-client"
+  // Generated code is build output: gitignored and rebuilt by `pnpm install` (postinstall).
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
