@@ -86,8 +86,8 @@ use it to complain. (`migrate dev`, which may behave differently, cannot run her
 What guards history today: `packages/db/test/migrations.test.ts` fails if a migration file stops
 matching the db-kit SQL and DATA_MODEL.md. That catches an edit unless the kit and the document
 are edited to match. A checksum guard (compare `_prisma_migrations.checksum` with a hash of each
-file) would close it properly. **It is proposed for T0.5, not built, and the checksum formula is not
-yet verified.** The rule until then: never edit an applied migration, add a new one.
+file) would close it properly. **It was proposed for T0.5 but not built (it was outside
+the slice), and the checksum formula is not yet verified.** The rule until then: never edit an applied migration, add a new one.
 
 ## `migrate dev` and `db push` (E9)
 
@@ -125,6 +125,11 @@ Adding a check for the first two is a decision for DATA_MODEL.md section 9 (it w
 count of 84, which `EXPECTED_CHECKS` and several documents state).
 
 ## CI rule for T0.5
+
+Implemented in `.github/workflows/ci.yml` (T0.5, `docs/adr/0005-ci-pipeline.md`): steps 1 to 3 run on
+every push. The `database` job builds the scratch database, runs the drift check on that pristine
+build, then runs the 84 checks (the checks insert fixture rows, so they run last). The `static` job
+runs the unit tests. Step 4 is still only proposed.
 
 1. Build a fresh database with `prisma migrate deploy` and run the 84 checks on it.
 2. On a database built by `migrate deploy`, run `prisma migrate diff --from-config-datasource

@@ -1,0 +1,69 @@
+# CI for Parity (T0.5, docs/adr/0005-ci-pipeline.md). Two jobs run in parallel:
+#   static    lint, type-check and unit tests. Needs no Docker.
+#   database  the db-kit checks and the Prisma drift check, on the Compose database.
+# docs/SETUP.md ("CI") lists the same commands for running them locally.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every action is pinned to a full commit SHA (the comment names the release), in the same spirit
+# as the exact versions in pnpm-workspace.yaml. Node comes from .nvmrc and pnpm from the
+# "packageManager" field in package.json, so CI cannot drift from a developer machine.
+jobs:
+  static:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      # The install also runs `prisma generate` (postinstall), which the lint and type-check need.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm -r typecheck
+      - run: pnpm test
+
+  database:
+    name: Database (db-kit checks and Prisma drift)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      # The same Compose database as a developer machine: same image, same init scripts. The
+      # placeholders in .env.example are enough, because the database lives for one job.
+      - run: cp .env.example .env
+      - run: docker compose up -d --wait db
+      # 1. Build the scratch database (migration 0001, `prisma migrate deploy`, the seed).
+      - run: pnpm db:suite --build-only
+      # 2. Drift: columns, indexes and generated expressions against schema.prisma. Exit code 2
+      #    means a difference. Run before the checks, which insert fixture rows.
+      - run: pnpm db:suite --prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      # 3. The 84 checks (CHECKs, triggers, policies, grants). Fails unless exactly 84 pass.
+      - run: pnpm db:suite --tests-only
+      - if: failure()
+        run: docker compose logs db

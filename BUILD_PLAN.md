@@ -112,13 +112,13 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Install Prisma 7 explicitly (not the default tag), `prisma.config.ts`, `@prisma/adapter-pg`, explicit client output path, `DATABASE_URL` (as `recon_api_login`) and `MIGRATION_DATABASE_URL` for the owner role (`recon_owner_login`, then `SET ROLE recon_owner`).
   - Done when: `prisma validate` and `prisma generate` succeed and a script (`pnpm db:check`) connects as `recon_api_login` (a member of `recon_api`).
   - Needs: T0.2
-- [ ] **T0.4. Apply the db-kit SQL through Prisma migrations** (3h) **RISKY** **NEW**
+- [x] **T0.4. Apply the db-kit SQL through Prisma migrations** (3h) **RISKY** **NEW**
   - Build: SQL-first: hand-made migration folders (no shadow database: `migrate dev --create-only` needs one and the owner login cannot create databases) holding db-kit 0002 to 0013 unchanged, plus a placeholder migration for the Better Auth tables that T0b.3 replaces, applied with `prisma migrate deploy`; then `prisma db pull` to produce the models. Test what `prisma migrate diff` does with partial indexes, CHECKs, triggers and generated columns (the experiments are in `docs/prisma-drift.md`).
   - Done when: The db-kit suite (84 checks) passes on the Prisma-built database (`pnpm db:suite`). A written note (`docs/prisma-drift.md`) records exactly how drift is detected and what Prisma ignores.
   - Needs: T0.3
 - [ ] **T0.5. CI pipeline** (2.5h)
-  - Build: GitHub Actions: install, lint, type-check, unit tests, and the db-kit suite against a Postgres service container.
-  - Done when: A push runs everything and goes green. The db-kit suite runs in CI.
+  - Build: GitHub Actions: install, lint, type-check, unit tests, and, on the Compose Postgres (a `services:` container cannot run the init scripts, ADR 0005), the db-kit suite and `prisma migrate diff --exit-code`.
+  - Done when: A push runs everything and goes green. The db-kit suite (84 checks) and the drift check run in CI.
   - Needs: T0.4
 - [ ] **T0.6. Fastify skeleton** (3h) **NEW**
   - Build: App factory, plugins for correlation id (`X-Correlation-Id`), Pino logging, the problem+json error handler, Helmet, `/healthz` and `/readyz`.

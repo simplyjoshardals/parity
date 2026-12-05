@@ -237,7 +237,7 @@ The ₦10,000 example: leg 1 matches ₦10,000 to ₦10,000, leg 2 allocates it 
 
 ### 3.1 Repository and runtime layout
 
-- **Recommend:** pnpm workspaces monorepo (`apps/*`, `packages/*`), TypeScript strict, **Node 24 LTS** as the pinned baseline, with Node 26 (Active LTS since 28 Oct 2026) added to the CI matrix. Constraints verified: Fastify 5 needs Node 20 or newer, pg-boss needs Node 22.12 or newer, Node 22 reaches end of life on 30 Apr 2027, and Node 20 is already end of life. Prisma 7 and Better Auth support for Node 26 is not verified, which is why 24 is the baseline.
+- **Recommend:** pnpm workspaces monorepo (`apps/*`, `packages/*`), TypeScript strict, **Node 24 LTS** as the pinned baseline, with Node 26 (Active LTS since 28 Oct 2026) added to the CI matrix (open: T0.5 runs Node 24 only, the Node 26 job is not added yet). Constraints verified: Fastify 5 needs Node 20 or newer, pg-boss needs Node 22.12 or newer, Node 22 reaches end of life on 30 Apr 2027, and Node 20 is already end of life. Prisma 7 and Better Auth support for Node 26 is not verified, which is why 24 is the baseline.
 - **Alternatives:** separate repositories per app (more isolation, but shared packages become published artifacts, which is overkill); Turborepo on top of pnpm.
 - **Why:** The API and worker must share domain and DB code. Workspaces make boundaries physical and visible.
 - **Build note:** shared packages are consumed as TypeScript source in development (via `tsx`) and built with `tsup` or `tsc` for production images. ESM versus CommonJS mismatches are the most common monorepo time sink, so pick ESM everywhere and settle it in the first hour. **Settled in T0.1 (ADR 0001):** ESM with `module: NodeNext`; TypeScript pinned to 6.0.3 because `typescript-eslint` does not support TypeScript 7 yet; one pnpm catalog in `pnpm-workspace.yaml` holds every shared tool version.
@@ -491,7 +491,7 @@ The MVP needs **no paid or third-party service**. Everything runs locally with D
 
 **Secrets:** environment variables only. Webhook secrets, session secret and database URLs exist only in the API and worker. The web app receives none of them (no `NEXT_PUBLIC_` secrets). Different secrets per environment. `.env.example` committed, `.env` ignored.
 
-**Other controls:** CSV-injection escaping on exports, Content-Security-Policy on the frontend, dependency audit in CI.
+**Other controls:** CSV-injection escaping on exports, Content-Security-Policy on the frontend, dependency audit in CI (not in T0.5, still to add).
 
 ---
 
@@ -534,7 +534,7 @@ The MVP needs **no paid or third-party service**. Everything runs locally with D
   infra/postgres/           init/ (migration 0001, dev login roles) and verify/ (role checks)
   db-kit/                   the schema SQL and the 84 database checks (pnpm db:suite runs them)
   Caddyfile
-  .github/workflows/        lint, typecheck, test, openapi-drift check
+  .github/workflows/        ci.yml: lint, typecheck, test, db-kit suite, Prisma drift check (the openapi-drift check is not there yet)
 ```
 
 Where code belongs: anything that decides goes in `domain`; anything that orchestrates a transaction goes in `application`; anything that touches Postgres or the queue goes in `db`; anything that only translates HTTP, CLI or job input stays in `apps/*`; anything both sides of the HTTP boundary must agree on goes in `contracts`.
@@ -683,7 +683,7 @@ Status key: **Verified** = read in the official documentation or the project's o
 | Fastify 5 | Verified | Requires Node 20 or newer; stricter JSON Schema requirements; split type-provider validator and serializer types | Pin current patch version |
 | `fastify-type-provider-zod` | Verified | Versions 5.x and newer need Zod 4 and Fastify 5; a 6.1.0 release exists; works with `@fastify/swagger` | Follow its README for the Zod import path; pin versions |
 | `@fastify/helmet`, `cors`, `rate-limit`, `multipart`, `swagger` | Unverified | Seen only in secondary summaries and examples | Pin and record versions in Spike 3 |
-| Node.js | Verified | Node 26 Active LTS since 28 Oct 2026; 24 Maintenance LTS to 30 Apr 2028; 22 to 30 Apr 2027; 20 end of life | Confirm Prisma 7 and Better Auth on 24 and 26 in CI |
+| Node.js | Verified | Node 26 Active LTS since 28 Oct 2026; 24 Maintenance LTS to 30 Apr 2028; 22 to 30 Apr 2027; 20 end of life | Confirm Prisma 7 and Better Auth on 24 and 26 in CI (open: T0.5 runs Node 24 only) |
 | TypeScript 7 with typescript-eslint | Verified (3 Dec 2026, npm registry) | npm `latest` is TypeScript 7.0.2; typescript-eslint 8.74.0 declares support for TypeScript `>=4.8.4 <6.1.0` | Pinned TypeScript 6.0.3 (ADR 0001). Re-check when typescript-eslint supports 7 |
 | Prisma 7.10.1 set and its install behaviour | Verified (4 Dec 2026, npm registry and a working install) | `prisma` latest tag is 8.0.0-rc.39; `@prisma/client` and `@prisma/adapter-pg` latest are 7.10.1 and the client's peer on `prisma` is `*`. An empty schema validates and generates, the generated client typechecks under NodeNext and TypeScript 6.0.3, and connects as `recon_api_login` through `@prisma/adapter-pg`. pnpm 12 needs an allow or deny decision for the install scripts of `prisma`, `@prisma/engines` and `esbuild` | Pinned exact 7.10.1 (ADR 0003). `prisma migrate` and `db pull` against these roles were verified in T0.4 (next row) |
 | Prisma 7.10.1 with the custom SQL | Verified (4 to 5 Dec 2026, PostgreSQL 17) | `migrate deploy` applies all 13 migrations and the 84 checks pass. `db pull` writes partial indexes as `where: raw(...)` under the `partialIndexes` preview feature, generated columns as `dbgenerated` defaults and identity columns as `autoincrement()`. `migrate diff` sees columns, indexes, partial indexes and generated expressions, not CHECKs, triggers, policies or RLS | Pinned. CI runs both the 84 checks and `migrate diff --exit-code` (`docs/prisma-drift.md`). Also measured: Prisma sees no grants, and does not notice an edited applied migration (our tests do); `migrate dev` stops with P3014 because the owner login cannot create a shadow database |

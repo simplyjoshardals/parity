@@ -17,8 +17,8 @@ purpose. Better Auth and pg-boss both need Prisma 7 (ARCHITECTURE.md 3.5).
 1. **Exact pins, in the catalog:** `prisma`, `@prisma/client` and `@prisma/adapter-pg` at 7.10.1.
    `tsx` 4.23.15 runs scripts.
 2. **Install scripts denied** (`allowBuilds: false`) for `prisma`, `@prisma/engines` and `esbuild`.
-   The Prisma CLI fetches its engine binary on first use instead. Revisit for Docker images (T0.5
-   and later).
+   The Prisma CLI fetches its engine binary on first use instead. Revisit for Docker images (CI
+   builds none, so T0.5 did not need to).
 3. **The generated client is build output.** It goes to `packages/db/src/generated/prisma`, is
    gitignored, and `packages/db` runs `prisma generate` in `postinstall`, so a fresh clone works.
    After changing the schema, run `pnpm db:generate`. The default `.js` import style in the

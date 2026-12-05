@@ -77,8 +77,8 @@ DATA_MODEL 8.2 had described the opposite order (model first), so the two docume
   modelled as a column with a default, and identity columns as `autoincrement()`. Application code
   must treat them as database-owned and never pass them to `create` or `update`.
 - **Prisma does not notice an edited, already-applied migration** (`migrate status` and `deploy`
-  both report all is well). Our static tests are the only guard; a checksum guard is proposed for
-  T0.5. Never edit an applied migration.
+  both report all is well). Our static tests are the only guard; a checksum guard was proposed for
+  T0.5 and not built there (ADR 0005). Never edit an applied migration.
 - **Prisma sees no grants, policies, triggers or CHECKs**, so the 84 checks must stay in CI.
   A revoked grant is noticed by neither tool.
 - **`migrate dev` is stopped by the owner login lacking CREATEDB** (error P3014, no folder
@@ -90,6 +90,6 @@ DATA_MODEL 8.2 had described the opposite order (model first), so the two docume
 - **The kit has two unguarded cases:** a generated column losing its expression (Prisma's diff does
   catch it), and the API losing INSERT on `import_batch_file` (neither tool catches it). Whether to
   add checks is open (DATA_MODEL.md section 9).
-- `pnpm db:suite` runs the suite through `docker compose exec`. T0.5 needs a variant that talks to a
-  CI Postgres service directly.
+- `pnpm db:suite` runs the suite through `docker compose exec`. Updated in T0.5: CI needs no variant,
+  because it starts the Compose database and runs this same command (ADR 0005).
 - When Spike 3 replaces the placeholder, `pnpm db:suite` must still report 84 passed.

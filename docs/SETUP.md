@@ -97,7 +97,7 @@ database called `recon_suite` (never the dev database), applies migration 0001, 
 ## Layout
 
 `apps/web`, `apps/api`, `apps/worker`, `packages/{contracts,domain,application,db}` and
-`tools/lint`, plus `infra/postgres` for the database scripts. `packages/db` holds the Prisma schema
+`tools/lint`, plus `infra/postgres` for the database scripts and `.github/workflows` for CI. `packages/db` holds the Prisma schema
 and config, the client factory and the connection check. Shared tool versions live in the `catalog:` block of `pnpm-workspace.yaml`.
 See `docs/adr/0001-monorepo-tooling.md` for why.
 
@@ -106,3 +106,38 @@ See `docs/adr/0001-monorepo-tooling.md` for why.
 `apps/web` may import only `@parity/contracts`. `domain` imports no other workspace package.
 `packages/*` never import `apps/*`. A broken rule fails `pnpm lint` with a message that names
 the rule in ARCHITECTURE.md.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request, as two parallel jobs. Each one is
+just the commands below, so you can reproduce a red run on your machine.
+
+**`static`** (no Docker):
+
+```bash
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm -r typecheck
+pnpm test
+```
+
+**`database`** (needs Docker; it starts the same Compose database as a developer machine):
+
+```bash
+cp .env.example .env
+docker compose up -d --wait db
+pnpm db:suite --build-only
+pnpm db:suite --prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+pnpm db:suite --tests-only
+```
+
+- The drift check runs on the freshly built database, before the checks, because the checks insert
+  fixture rows. Exit code 2 means the database and `schema.prisma` differ. Read `docs/prisma-drift.md`
+  before repairing it, and never apply `migrate diff --script` output blindly.
+- Node comes from `.nvmrc` and pnpm from `packageManager` in `package.json`. Change them there, not
+  in the workflow.
+- CI installs with `--frozen-lockfile`, so commit `pnpm-lock.yaml` with every dependency change.
+- Every action is pinned to a full commit SHA, with the release in a comment. To upgrade one, change
+  both. `packages/db/test/ci-workflow.test.ts` fails if a pin becomes a tag or a step goes missing.
+- When the `database` job fails, its last step prints the database log.
+- Why Compose and not a `services:` container, and what CI does not cover yet: `docs/adr/0005-ci-pipeline.md`.
