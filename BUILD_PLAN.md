@@ -116,7 +116,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: SQL-first: hand-made migration folders (no shadow database: `migrate dev --create-only` needs one and the owner login cannot create databases) holding db-kit 0002 to 0013 unchanged, plus a placeholder migration for the Better Auth tables that T0b.3 replaces, applied with `prisma migrate deploy`; then `prisma db pull` to produce the models. Test what `prisma migrate diff` does with partial indexes, CHECKs, triggers and generated columns (the experiments are in `docs/prisma-drift.md`).
   - Done when: The db-kit suite (84 checks) passes on the Prisma-built database (`pnpm db:suite`). A written note (`docs/prisma-drift.md`) records exactly how drift is detected and what Prisma ignores.
   - Needs: T0.3
-- [ ] **T0.5. CI pipeline** (2.5h)
+- [x] **T0.5. CI pipeline** (2.5h)
   - Build: GitHub Actions: install, lint, type-check, unit tests, and, on the Compose Postgres (a `services:` container cannot run the init scripts, ADR 0005), the db-kit suite and `prisma migrate diff --exit-code`.
   - Done when: A push runs everything and goes green. The db-kit suite (84 checks) and the drift check run in CI.
   - Needs: T0.4

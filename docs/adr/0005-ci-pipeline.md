@@ -67,5 +67,8 @@ Checked without GitHub: the guard test passes and fails for each of six delibera
 `actionlint` 1.7.12 reports nothing, ESLint passes, and pnpm forwards
 `--prisma migrate diff ... --exit-code` to `run-suite.ts` intact.
 
-To confirm on the first push: both jobs go green, the `database` job ends with `PASS` and 84
-checks, and the drift step reports no difference. Record the run here.
+First run on GitHub (5 Dec 2026): both jobs, `static` and `database`, went green, and the branch
+was then merged. A green `database` job means every step in it passed: the scratch database
+built, the drift check exited 0 (no difference), and the suite reported exactly 84 passed (the
+job fails on any other count, see `judgeSuite` in `packages/db/scripts/suite-helpers.ts`). The
+log lines themselves were not copied here.
