@@ -40,6 +40,17 @@ export const MUTATIONS: Readonly<Record<string, Mutation>> = {
     sql: "ALTER TABLE source_record DISABLE ROW LEVEL SECURITY",
     probe: "source_record ENABLE ROW LEVEL SECURITY",
   },
+  "grant-extra": {
+    description:
+      "give the API login read access to import_batch_file, which must be write-only (0012)",
+    sql: "GRANT SELECT ON import_batch_file TO recon_api",
+    probe: "import_batch_file",
+  },
+  "revoke-grant": {
+    description: "take away the API login's INSERT on import_batch_file (0012)",
+    sql: "REVOKE INSERT ON import_batch_file FROM recon_api",
+    probe: "import_batch_file",
+  },
   "add-column": {
     description: "CONTROL: add an ordinary column, which Prisma should see",
     sql: "ALTER TABLE exception ADD COLUMN drift_probe text",

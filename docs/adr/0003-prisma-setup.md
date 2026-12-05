@@ -44,11 +44,11 @@ purpose. Better Auth and pg-boss both need Prisma 7 (ARCHITECTURE.md 3.5).
 
 ## Consequences
 
-- Not yet verified: `prisma migrate` and `prisma db pull` against these roles. They need the engine
-  binary, which could not be downloaded where this was built. T0.4 covers them.
-- **Heads-up for T0.4:** `prisma migrate dev` needs a shadow database, which means `CREATE
-  DATABASE`, and `recon_owner_login` is `NOCREATEDB`. Use `migrate deploy` and `migrate diff`, or
-  add a dev-only role for shadow databases. Migrations must also run `SET ROLE recon_owner` first
+- `prisma migrate deploy` and `prisma db pull` against these roles were verified in T0.4
+  (ADR 0004).
+- **`prisma migrate dev` needs a shadow database**, which means `CREATE DATABASE`, and
+  `recon_owner_login` is `NOCREATEDB`. Confirmed in T0.4 (E9): it stops with error P3014. Use
+  `migrate deploy` and `migrate diff`, or add a dev-only role for shadow databases. Migrations must also run `SET ROLE recon_owner` first
   (ADR 0002) so new objects belong to `recon_owner`.
 - An existing `.env` from T0.2 needs the two new URL lines from `.env.example`.
 - The pg adapter's connection pool is left at its default. The API and pg-boss each hold a pool, so

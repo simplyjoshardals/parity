@@ -131,6 +131,9 @@ INSERT INTO exception_record (exception_id, source_record_id, role) VALUES
   (pg_temp.u(603),pg_temp.u(109),'evidence'),
   (pg_temp.u(604),pg_temp.u(305),'evidence');
 
+INSERT INTO provider_sync_state (account_id, last_attempt_at, last_success_at)
+VALUES (pg_temp.u(2), '2026-11-05 09:12+01', '2026-11-05 09:12+01');
+
 -- audit: same transaction as the rows above (the deferred guard checks this at COMMIT) ------------------
 INSERT INTO audit_log (actor_type, actor_label, action, entity_type, entity_id, after, reason)
 SELECT 'system', 'seed', 'match.applied', 'match', id::text, to_jsonb(m) - 'difference_minor', 'seed data' FROM match m;

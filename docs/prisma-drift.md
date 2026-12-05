@@ -1,75 +1,150 @@
 # How drift is detected, and what Prisma ignores
 
-Status: **phase 1 measured, phase 2 pending.** Phase 1 (the db-kit suite's side) was measured on
-PostgreSQL 16 on 4 Dec 2026. Phase 2 (Prisma's side) needs Prisma's engine and is run on a
-developer machine with the commands below. Until phase 2 is filled in, nothing here claims to know
-what Prisma does. See `docs/adr/0004-prisma-migrations-and-drift.md` for the decisions.
+Status: **recorded.** Experiments E1 to E9 are done. The Prisma side ran on a developer machine
+(Prisma 7.10.1, PostgreSQL 17, Windows, Docker) on 4 to 5 Dec 2026. The db-kit side of each change
+was measured in a sandbox on PostgreSQL 16, and the 84 checks also pass on PostgreSQL 17 (E1). See
+`docs/adr/0004-prisma-migrations-and-drift.md` for the decisions.
+
+## The result in one paragraph
+
+Prisma's `migrate diff` and the db-kit suite detect **different things, and between them they cover
+every change we tried except one** (taking a grant away). `migrate diff` sees columns, ordinary
+indexes, partial indexes and generated-column expressions. It does **not** see CHECK constraints,
+triggers, row level security, policies or grants. The 84 checks see most of those. Separately,
+**Prisma does not notice an edited migration file** after it was applied. So CI must run both
+tools plus our own static tests, and a few things stay unguarded (below).
 
 ## Three kinds of drift
 
-1. **Migration history:** the migration files no longer match what was applied (a file was edited,
-   or the database was changed by hand). Prisma records a checksum per migration in
-   `_prisma_migrations`.
-2. **Modelled objects:** tables, columns, enums, relations and ordinary indexes in the database no
-   longer match `schema.prisma`.
-3. **Custom objects Prisma cannot model:** CHECK constraints, partial index predicates, triggers,
-   generated-column expressions, row level security, grants, functions. These are the objects
-   that make the design safe.
+1. **Migration history:** a migration file is edited after it was applied. **Prisma does not
+   notice** (E7). Only our tests do.
+2. **Modelled objects:** columns, enums, relations and indexes in the database no longer match
+   `schema.prisma`. `migrate diff` notices.
+3. **Custom objects:** CHECK constraints, triggers, generated expressions, row level security,
+   policies, grants, functions. Split between the two tools (table below).
 
-## Measured: what the db-kit suite notices (phase 1)
+## What Prisma does with each construct (`db pull`, 26 tables)
 
-Method: build the scratch database, apply one change with `pnpm db:suite --mutate <name>`, run the
-84 checks on it.
-
-| Change | Result |
+| Construct | What Prisma 7.10.1 writes |
 | --- | --- |
-| `drop-check`: drop `user_role_valid` | caught, 1 check fails |
-| `drop-partial-index`: drop `exception_one_open_per_key` | caught, 1 check fails |
-| `drop-trigger`: drop `audit_log_no_update_delete` | caught, 2 checks fail |
-| `drop-policy`: drop `source_record_read` | caught, 5 checks fail |
-| `disable-rls`: disable RLS on `source_record` | caught, 3 checks fail |
-| `drop-generated-expression`: `match.difference_minor` becomes a plain column | **not caught, 84 of 84 pass** |
-| `add-column`, `add-index` (controls: extra, harmless objects) | not caught, 84 of 84 pass |
+| Tables, columns, enums, composite foreign keys | Models, enums and relations. One relation needed a hand edit (below) |
+| Ordinary indexes | `@@index` |
+| **Partial indexes and partial unique indexes** (18) | `where: raw("...")`, and `db pull` adds `previewFeatures = ["partialIndexes"]` to the generator. **Preview feature**: the Prisma version stays pinned |
+| `txid_current()` default | `@default(dbgenerated("txid_current()"))` |
+| Identity columns (`GENERATED ALWAYS AS IDENTITY`) | `@default(autoincrement())`. The generated types do not say "database-owned" |
+| Stored generated column (`match.difference_minor`) | A plain nullable column with `@default(dbgenerated("(actual_minor - expected_minor)"))`. The generated types treat it as writable |
+| CHECK constraints (about 70) | Not modelled. Each table gets a `///` comment and the console prints a warning |
+| Row level security (`source_record`) | Not modelled. A `///` comment and a console warning |
+| Triggers, functions, policies, grants | **Nothing**, no warning and no comment |
 
-What this says: the suite is a good detector for **removed** safety objects, and a blind spot for
-extra objects and for a generated column losing its expression. The blind spot is a missing check
-in the kit, not a Prisma matter. Whether it deserves a new check is an open question for
-DATA_MODEL.md section 9.
+Counts that held: 26 tables became 26 models, and all 18 partial indexes in the SQL appear as
+`where: raw(...)`. Tests in `packages/db/test/schema.test.ts` keep both true.
 
-Also measured in phase 1: applying 0001 and the 13 migration files as `recon_owner_login`, one
-session per file, gives a schema dump identical to the kit's own build, and every table, enum and
-function in `public` that is not part of `pgcrypto` belongs to `recon_owner`.
+## The one required hand edit after `db pull`
 
-## Phase 2: what Prisma sees (to run and record)
+The pulled schema fails validation (`P1012`). `provider_sync_state` has `account_id` alone as its
+primary key plus a composite foreign key on `(account_id, account_kind)`, so Prisma reads the
+relation as one-to-one but the relation fields are not declared unique as a pair. The fix that
+needs **no database change** is to make `source_account.provider_sync_state` a list (`[]`)
+instead of optional. `schema.prisma` carries a header explaining this, and a test fails if the
+edit is lost. **Running `db pull` again overwrites the file and brings the error back.**
 
-Prerequisites: the database is up (`docker compose up -d --wait db`) and `.env` has both URLs.
-`pnpm db:suite --prisma <args>` runs the Prisma CLI against the scratch database `recon_suite`.
-Paste the console output of every step back; do not summarise it.
+## Measured: which tool notices each change
 
-| Step | Command | What to record |
+Method: build the scratch database from the migrations, apply one change with
+`pnpm db:suite --mutate <name>`, then (a) run `prisma migrate diff --from-config-datasource
+--to-schema prisma/schema.prisma --exit-code` and (b) run the 84 checks.
+
+| Change | Prisma `migrate diff` | The 84 checks |
 | --- | --- | --- |
-| E1 | `pnpm db:suite` | Does `prisma migrate deploy` apply all 13 migrations? Does it end with `PASS` (84 checks)? Any error from `SET ROLE` or `RESET ROLE`? |
-| E2 | `pnpm db:suite --prisma migrate status` | The status text |
-| E3 | `pnpm db:suite --prisma db pull` | Warnings Prisma prints; which constructs it reports as unsupported or ignored. Check that the generator block (output path) in `schema.prisma` survived; send the new `schema.prisma` |
-| E4 | `pnpm db:generate`, then `pnpm -r typecheck` and `pnpm test` | Do they still pass with the pulled models? |
-| E5 | `pnpm db:suite --prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` | Exit code (0 empty, 2 not empty) and the text, right after the pull |
-| E6 | For each of the 8 changes in the table above: `pnpm db:suite --build-only`, then `pnpm db:suite --mutate <name>`, then the E5 command, then the E5 command again with `--script` added | Per change: the exit code, and whether Prisma noticed. `--script` only prints SQL, it does not run it |
-| E7 | Add a comment line to `packages/db/prisma/migrations/20261204000020_enums/migration.sql`, run `pnpm db:suite --prisma migrate status`, then `pnpm db:suite --prisma migrate deploy`, then undo the edit | Does Prisma notice that an applied migration was edited? |
-| E8 | `pnpm db:migrate` (dev database), then `pnpm db:check` | The 9 checks of T0.3 still pass on a migrated dev database |
-| E9 (optional) | `pnpm db:suite --prisma migrate dev --create-only --name probe` | Expect a refusal because the owner login cannot create a shadow database. If a new folder appears under `prisma/migrations`, delete it |
+| `drop-check`: `user_role_valid` | not seen | caught (1) |
+| `drop-partial-index`: `exception_one_open_per_key` | **seen**, correct repair script | caught (1) |
+| `drop-trigger`: `audit_log_no_update_delete` | not seen | caught (2) |
+| `drop-policy`: `source_record_read` | not seen | caught (5) |
+| `disable-rls` on `source_record` | not seen | caught (3) |
+| `drop-generated-expression`: `match.difference_minor` | **seen**, but the repair script is wrong (below) | **not caught** |
+| `grant-extra`: API can read `import_batch_file` | not seen | caught (1) |
+| `revoke-grant`: API loses INSERT on `import_batch_file` | not seen | **not caught: neither tool notices** |
+| `add-column` (control) | seen, script drops it | not caught |
+| `add-index` (control) | seen, script drops it | not caught |
 
-## What goes here once phase 2 is done
+Baseline: right after `db pull` and the hand edit, `migrate diff` reports **No difference
+detected** (exit code 0), and `migrate status` reports "Database schema is up to date!".
 
-1. The measured table: for each kind of drift, which tool notices it (`migrate status`,
-   `migrate diff`, the 84 checks) and which does not.
-2. The CI rule that follows from it (T0.5): which commands run, and what each one guards.
-3. The list of what Prisma ignores, taken from the E3 warnings and the E6 results.
+## Migration history drift (E7)
 
-## Documents to revisit when phase 2 is done
+After the scratch database was built, a comment line was appended to the already-applied
+`20261204000020_enums/migration.sql`. Then:
 
-- `UI_SLICES.md`: the slice 0 check says `prisma migrate diff` shows no drift in CI. That wording
-  may need to change if `migrate diff` cannot see custom objects.
-- `BUILD_PLAN.md`: the risk register row "Prisma 7 with the custom SQL" (still "Not verified").
-- `DATA_MODEL.md` 8.2: the "Unverified" paragraph, and section 9 if a check is added for the
-  generated-column blind spot.
-- `ARCHITECTURE.md`: the verification log.
+- `migrate status` said **"Database schema is up to date!"**
+- `migrate deploy` said **"No pending migrations to apply."**
+
+So Prisma's `status` and `deploy` do **not** compare an applied migration file with what was
+applied. Prisma stores a checksum per migration in `_prisma_migrations`, but these commands did not
+use it to complain. (`migrate dev`, which may behave differently, cannot run here: see E9.)
+
+What guards history today: `packages/db/test/migrations.test.ts` fails if a migration file stops
+matching the db-kit SQL and DATA_MODEL.md. That catches an edit unless the kit and the document
+are edited to match. A checksum guard (compare `_prisma_migrations.checksum` with a hash of each
+file) would close it properly. **It is proposed for T0.5, not built, and the checksum formula is not
+yet verified.** The rule until then: never edit an applied migration, add a new one.
+
+## `migrate dev` and `db push` (E9)
+
+`prisma migrate dev --create-only` against the scratch database stopped with **P3014: "Prisma
+Migrate could not create the shadow database ... permission denied to create database"** and
+created no folder. That is a safe stop, but it depends on `recon_owner_login` staying `NOCREATEDB`.
+
+`prisma db push` was **not tested**. It needs no shadow database, so nothing stops it the same
+way, and it would run DDL as the owner login (objects owned by the login, not `recon_owner`). Do
+not run it on this database.
+
+## Do not apply `migrate diff --script` blindly
+
+It prints the SQL that would make the database match `schema.prisma`, and that is sometimes
+destructive or wrong:
+
+- For `add-column` it proposes `ALTER TABLE "exception" DROP COLUMN "drift_probe"`.
+- For `drop-generated-expression` it proposes `ALTER COLUMN "difference_minor" SET DEFAULT
+  (actual_minor - expected_minor)`, which PostgreSQL rejects (a default cannot refer to other
+  columns). Prisma models the generated column as a default, so it cannot say how to restore one.
+
+Use the diff to **detect**. Repair drift by writing a migration by hand.
+
+## What stays unguarded
+
+- **A revoked grant** (`revoke-grant`): neither Prisma nor the 84 checks notice. It fails loudly in
+  the application, so it is low risk, but nothing in CI catches it.
+- **A generated column losing its expression:** the 84 checks do not notice. Prisma does, so CI
+  catches it through `migrate diff`.
+- **An edited applied migration:** only our static tests notice, and only if the kit and
+  DATA_MODEL.md were not edited to match.
+- **Functions and SECURITY DEFINER bodies:** not tested at all. Prisma writes nothing about them.
+
+Adding a check for the first two is a decision for DATA_MODEL.md section 9 (it would change the
+count of 84, which `EXPECTED_CHECKS` and several documents state).
+
+## CI rule for T0.5
+
+1. Build a fresh database with `prisma migrate deploy` and run the 84 checks on it.
+2. On a database built by `migrate deploy`, run `prisma migrate diff --from-config-datasource
+   --to-schema prisma/schema.prisma --exit-code` and require exit code 0.
+3. Run the unit tests, which include the migration and schema guards.
+4. Proposed: a checksum guard for applied migrations (see above).
+
+Steps 1 and 2 guard different things (table above). Dropping either leaves a hole.
+
+## Experiments run
+
+| Step | What | Outcome |
+| --- | --- | --- |
+| E1 | `pnpm db:suite` | 13 migrations applied by `migrate deploy`, 84 of 84 pass on PostgreSQL 17 |
+| E2 | `migrate status` | "Database schema is up to date!" |
+| E3 | `db pull` | 26 models, warnings for CHECKs and RLS only, invalid until one hand edit |
+| E4 | `generate`, typecheck, tests | Pass after the hand edit |
+| E5 | `migrate diff --exit-code` | "No difference detected", exit 0 |
+| E6 | 8 changes, then `migrate diff` | Table above |
+| E6b | 2 grant changes | Prisma sees neither; `revoke-grant` is not caught by the suite either |
+| E7 | edit an applied migration | Prisma notices nothing |
+| E8 | `pnpm db:migrate`, `pnpm db:check` | Dev database migrated, 9 of 9 pass |
+| E9 | `migrate dev --create-only` | Refused with P3014, no folder created |

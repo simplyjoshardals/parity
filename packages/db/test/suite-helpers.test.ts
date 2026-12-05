@@ -136,6 +136,8 @@ describe("mutations", () => {
       "drop-partial-index",
       "drop-policy",
       "drop-trigger",
+      "grant-extra",
+      "revoke-grant",
     ]);
     for (const name of Object.keys(MUTATIONS)) expect(name).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });

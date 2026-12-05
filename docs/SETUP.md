@@ -83,7 +83,15 @@ database called `recon_suite` (never the dev database), applies migration 0001, 
 - `pnpm db:suite --mutate <name>` applies one named schema change to the scratch database, and
   `pnpm db:suite --prisma <args>` runs the Prisma CLI against it. Both exist for the drift
   experiments in `docs/prisma-drift.md`.
-- Never run `prisma migrate dev` or `prisma db push` here. They need a shadow database or would
+- `packages/db/prisma/schema.prisma` has all 26 models, written by `prisma db pull` plus **one hand
+  edit**. Running `db pull` again overwrites the file and breaks validation until the edit is
+  redone, so see `docs/prisma-drift.md` first. A test fails if the edit is lost.
+- If VS Code says "Your Prisma schema file contains a datasource URL, which is not supported in
+  Prisma 7", ignore it and do not press the button to pin the workspace to Prisma 6. The schema
+  has no URL; Prisma 7 reads it from `prisma.config.ts`.
+- Never run `prisma migrate dev` or `prisma db push` here. `migrate dev` stops by itself (the owner
+  login cannot create a shadow database); `db push` does not, so do not run it. Never edit a
+  migration that has been applied: Prisma will not notice, so add a new one. They need a shadow database or would
   rewrite the schema, and the migrations are hand-made SQL.
 
 ## Layout

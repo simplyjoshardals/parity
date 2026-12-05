@@ -8,9 +8,9 @@ The schema in this document is not just written, it was **executed**. Every migr
 
 What that does **not** prove:
 
-- It ran on PostgreSQL 16, not the 17 or newer recommended in ARCHITECTURE.md. Re-run it on your pinned version.
+- It ran on PostgreSQL 16, not the 17 or newer recommended in ARCHITECTURE.md. It has since passed 84 of 84 on PostgreSQL 17, built through Prisma migrations (T0.4, 4 Dec 2026).
 - The Better Auth tables were **stubbed** (`user`, `session`, `account`, `verification`) with the column names I expect Better Auth to generate. Re-check names after you run its CLI (section 10).
-- Prisma was not involved. How Prisma 7 handles the custom SQL parts is flagged in section 8.2 as unverified.
+- Prisma was not involved in this original run. How Prisma 7 handles the custom SQL parts was verified later, in T0.4 (section 8.2).
 - Query timings are indicative, from a sandbox, not benchmarks.
 
 Four things the tests caught in my own first draft are listed in section 12. They are worth reading because they are the failure modes this design is meant to prevent.
@@ -1074,7 +1074,7 @@ Prisma's schema file describes tables, columns, enums, relations and ordinary in
 
 **Verified (T0.4 phase 1, PostgreSQL 16):** the 13 migration files, applied as the owner login one session per file, pass all 84 checks and produce a schema identical to the kit's own build.
 
-**Unverified until T0.4 phase 2 is recorded in `docs/prisma-drift.md`:** whether Prisma 7 can declare partial unique indexes, CHECK constraints and generated columns natively (this document assumes not and uses custom SQL), how it represents the `txid bigint DEFAULT txid_current()` column (declare it with a `dbgenerated` default), how it handles the composite foreign keys onto `(id, kind)` and `(id, leg)` unique constraints, how `SET ROLE` and `RESET ROLE` behave inside Prisma's migration session, and what `prisma migrate diff` can and cannot see of the custom-SQL-only objects.
+**Verified (T0.4, Prisma 7.10.1, PostgreSQL 17):** `prisma migrate deploy` applies the migrations as written, and the 84 checks pass on the result. `db pull` models partial and partial unique indexes natively through the `partialIndexes` preview feature (`where: raw(...)`), `txid_current()` as a `dbgenerated` default, identity columns as `autoincrement()`, composite foreign keys as relations, and a stored generated column as a plain column with a `dbgenerated` default. It only comments on CHECK constraints and row level security, and says nothing about triggers, policies or grants. The pulled schema needs one hand edit (`provider_sync_state`). `prisma migrate diff` sees columns, indexes, partial indexes and generated expressions but not CHECKs, triggers, policies or RLS; the 84 checks see most of those, so CI runs both. Prisma also sees no grants and does not notice an edited, already-applied migration, and a revoked grant is noticed by neither tool. The measured table is in `docs/prisma-drift.md`.
 
 ### 8.3 Seed data
 
@@ -1377,7 +1377,7 @@ This system is single-tenant and every analyst legitimately sees every exception
 | Better Auth's generated table and column names (this model assumes `user`, `session`, `account`, `verification`, camelCase columns, plus `role` and `isActive`) | Migrations 0003 and 0012 and the seed reference them | Spike 3, scenario 3: run the CLI, then diff against the stub |
 | Prisma 7 support for partial unique indexes, CHECK constraints, generated columns and composite foreign keys | Decides which parts must stay custom SQL | First migration, with `prisma migrate diff` in CI |
 | Runtime privileges pg-boss needs for the API (send-only) and worker | The grants in 0012 cover only our tables, not the `pgboss` schema | Spike 2, scenario 7 |
-| Re-run the whole suite on the pinned PostgreSQL (17 or newer) | Tested here on 16.15 | When the Docker image is pinned |
+| Re-run the whole suite on the pinned PostgreSQL (17 or newer) | Tested here on 16.15; **done in T0.4: 84 of 84 on PostgreSQL 17** | Closed |
 | Throughput cost of the audit guard and of row locks on immutable records | Added work per match | Spike 1 (now includes advisory locks) and the matching benchmark |
 | Retention periods for raw webhook bodies, uploaded files, import rows, idempotency keys | The lifecycle section gives example periods, not decisions | Before the live demo |
 | Tamper evidence beyond append-only (hash chain or external log shipping) | The owner and superusers can still alter audit history | Post-MVP |

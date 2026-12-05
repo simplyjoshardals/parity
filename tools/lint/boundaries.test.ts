@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 // These tests pin the architecture rules in ARCHITECTURE.md section 3 (rules 1 and 5).
 // They lint virtual files against the real root config, so if someone loosens a rule
@@ -28,6 +28,13 @@ const WEB = "apps/web/src/example.ts";
 const DOMAIN = "packages/domain/src/example.ts";
 const DB = "packages/db/src/example.ts";
 const API = "apps/api/src/example.ts";
+
+// The first ESLint run loads the config and typescript-eslint. On a Windows machine with Docker
+// running it took 11 seconds, which tripped Vitest's 5 second default for the first test. Pay that
+// cost here, in a hook with its own generous timeout, so no individual test pays it.
+beforeAll(async () => {
+  await boundaryViolations(WEB, "export {};");
+}, 60_000);
 
 describe("apps/web may import only @parity/contracts (rule 5)", () => {
   it.each([

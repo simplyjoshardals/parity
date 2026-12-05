@@ -1,7 +1,7 @@
 # ADR 0004: Applying the db-kit SQL through Prisma migrations
 
-Status: Accepted, 4 Dec 2026 (task T0.4). Phase 1 verified; phase 2 (the Prisma commands) is run
-on a developer machine and recorded in `docs/prisma-drift.md`.
+Status: Accepted, 4 to 5 Dec 2026 (task T0.4). All experiments (E1 to E9) are recorded in
+`docs/prisma-drift.md`.
 
 ## Context
 
@@ -57,15 +57,39 @@ DATA_MODEL 8.2 had described the opposite order (model first), so the two docume
    the drift experiments) and `--prisma <args>` (the Prisma CLI pointed at the scratch database).
    `pnpm db:migrate` applies the migrations to the dev database.
 
+10. **`schema.prisma` is committed with models, one hand edit and guards.** The models come from
+    `prisma db pull`; `source_account.provider_sync_state` is changed to a list because the pulled
+    form fails validation. `db pull` also added the `partialIndexes` preview feature, which the 18
+    partial indexes need. Tests in `packages/db/test/schema.test.ts` fail if the hand edit, the
+    preview feature or any model or partial index goes missing, or if a credential appears.
+
 ## Consequences
 
-- **Measured in phase 1 (PostgreSQL 16):** the 84 checks pass on a database built the way Prisma
-  will build it, and they notice most removals of safety objects (a CHECK, a partial index, a
-  trigger, a policy, RLS) but **not** the removal of a generated-column expression. Details are in
-  `docs/prisma-drift.md`.
-- **Not yet verified:** everything that needs Prisma's engine, which could not be downloaded where
-  this was built: `migrate deploy` on these files, whether `SET ROLE` and `RESET ROLE` behave as
-  reasoned inside Prisma's session, `db pull`, and what `migrate diff` can and cannot see.
+- **Verified (PostgreSQL 17, Windows, Docker):** `prisma migrate deploy` applies all 13 migrations
+  as written, the `SET ROLE` / `RESET ROLE` wrapper works inside Prisma's session, and the 84 checks
+  pass on the result. `migrate status` reports up to date.
+- **Prisma and the suite detect different things.** `migrate diff` sees columns, indexes, partial
+  indexes and generated expressions, but not CHECK constraints, triggers, policies or row level
+  security. The 84 checks see the reverse. CI runs both (`docs/prisma-drift.md`).
+- **The partial indexes depend on a Prisma preview feature**, so the Prisma version stays pinned
+  and an upgrade must re-run `pnpm db:suite` and the `migrate diff` check.
+- **Generated and identity columns look writable to Prisma Client.** `match.difference_minor` is
+  modelled as a column with a default, and identity columns as `autoincrement()`. Application code
+  must treat them as database-owned and never pass them to `create` or `update`.
+- **Prisma does not notice an edited, already-applied migration** (`migrate status` and `deploy`
+  both report all is well). Our static tests are the only guard; a checksum guard is proposed for
+  T0.5. Never edit an applied migration.
+- **Prisma sees no grants, policies, triggers or CHECKs**, so the 84 checks must stay in CI.
+  A revoked grant is noticed by neither tool.
+- **`migrate dev` is stopped by the owner login lacking CREATEDB** (error P3014, no folder
+  created). That protection holds only while the login stays `NOCREATEDB`. `db push` has no such
+  stop and must not be run here.
+- **Never apply `migrate diff --script` output without reading it.** It can propose dropping a
+  column, or an invalid `SET DEFAULT` for a generated column.
+- **Re-running `db pull` overwrites the hand edit.** Redo it, or the schema fails validation.
+- **The kit has two unguarded cases:** a generated column losing its expression (Prisma's diff does
+  catch it), and the API losing INSERT on `import_batch_file` (neither tool catches it). Whether to
+  add checks is open (DATA_MODEL.md section 9).
 - `pnpm db:suite` runs the suite through `docker compose exec`. T0.5 needs a variant that talks to a
   CI Postgres service directly.
 - When Spike 3 replaces the placeholder, `pnpm db:suite` must still report 84 passed.

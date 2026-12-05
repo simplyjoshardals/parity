@@ -49,3 +49,12 @@ bash db-kit/test/run_all.sh
 ## Tested on
 
 PostgreSQL 16.15 with the `postgres` OS user (plain `psql`). The Docker route uses PostgreSQL 17, which I have not run, so a first successful run there also closes one of the open items in DATA_MODEL.md section 10.
+
+## Local changes in this repository
+
+- `test/run_tests.sh` takes its database name from `SUITE_DB` (default `recon`, so `run_all.sh`
+  behaves as before). It is otherwise unchanged. `pnpm db:suite` uses this to run the checks on a
+  scratch database built by Prisma migrations.
+- The first successful run on PostgreSQL 17 happened on 4 Dec 2026 (84 of 84, through Prisma).
+- See `docs/adr/0004-prisma-migrations-and-drift.md` and `docs/prisma-drift.md`.
+

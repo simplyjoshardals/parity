@@ -1,13 +1,688 @@
-// The connection URL is not set here. In Prisma 7 the CLI reads it from prisma.config.ts
-// (MIGRATION_DATABASE_URL), and the running app passes its own URL to the driver adapter
-// (see src/client.ts). No models yet: T0.4 adds them.
+// Models and enums come from `prisma db pull` on the Prisma-built database, plus ONE hand edit:
+//
+//   source_account.provider_sync_state is a list ([]). As pulled it is optional, which fails
+//   validation (P1012): provider_sync_state has a composite foreign key onto source_account but
+//   its primary key is account_id alone, so Prisma cannot treat the relation as one-to-one. The
+//   database still allows one sync-state row per account; Prisma's model just does not say so.
+//
+// Running `db pull` again overwrites this file and brings the error back. If you do, redo the
+// edit, then check with `migrate diff` (docs/prisma-drift.md).
+//
+// The connection URL is not set here: Prisma 7 reads it from prisma.config.ts
+// (MIGRATION_DATABASE_URL), and the app passes DATABASE_URL to the adapter (src/client.ts).
+// If your editor warns that a datasource URL is not supported in Prisma 7, ignore it: there is none.
 
 generator client {
-  provider = "prisma-client"
+  provider        = "prisma-client"
   // Generated code is build output: gitignored and rebuilt by `pnpm install` (postinstall).
-  output   = "../src/generated/prisma"
+  output          = "../src/generated/prisma"
+  // Partial indexes (WHERE ...) are how the schema keeps "one open exception per key" and similar
+  // rules. Prisma 7.10.1 supports them only as a preview feature, so the version stays pinned.
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+model account {
+  id         String  @id
+  userId     String
+  providerId String
+  accountId  String
+  password   String?
+  user       user    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model adjustment {
+  id                                        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  exception_id                              String            @db.Uuid
+  match_id                                  String?           @db.Uuid
+  type                                      adjustment_type
+  amount_minor                              BigInt
+  currency                                  String            @db.Char(3)
+  reason                                    String
+  status                                    adjustment_status @default(applied)
+  requires_approval                         Boolean           @default(false)
+  created_by_user_id                        String
+  created_at                                DateTime          @default(now()) @db.Timestamptz(6)
+  approved_by_user_id                       String?
+  approved_at                               DateTime?         @db.Timestamptz(6)
+  reversed_by_user_id                       String?
+  reversed_at                               DateTime?         @db.Timestamptz(6)
+  version                                   Int               @default(1)
+  user_adjustment_approved_by_user_idTouser user?             @relation("adjustment_approved_by_user_idTouser", fields: [approved_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_adjustment_created_by_user_idTouser  user              @relation("adjustment_created_by_user_idTouser", fields: [created_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  exception                                 exception         @relation(fields: [exception_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  match                                     match?            @relation(fields: [match_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_adjustment_reversed_by_user_idTouser user?             @relation("adjustment_reversed_by_user_idTouser", fields: [reversed_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([exception_id], map: "adjustment_by_exception")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model audit_log {
+  id             BigInt           @id @default(autoincrement())
+  occurred_at    DateTime         @default(now()) @db.Timestamptz(6)
+  txid           BigInt           @default(dbgenerated("txid_current()"))
+  actor_type     audit_actor_type
+  actor_user_id  String?
+  actor_label    String
+  action         String
+  entity_type    String
+  entity_id      String
+  before         Json?
+  after          Json?
+  reason         String?
+  correlation_id String?
+  metadata       Json             @default("{}")
+
+  @@index([actor_user_id, id], map: "audit_actor", where: raw("(actor_user_id IS NOT NULL)"))
+  @@index([correlation_id], map: "audit_correlation", where: raw("(correlation_id IS NOT NULL)"))
+  @@index([entity_type, entity_id, id], map: "audit_entity")
+  @@index([occurred_at], map: "audit_time")
+  @@index([txid], map: "audit_txid")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model exception {
+  id                                       String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dedupe_key                               String              @unique(map: "exception_one_open_per_key", where: raw("(status <> 'resolved'::exception_status)"))
+  category                                 exception_category
+  status                                   exception_status    @default(open)
+  leg                                      match_leg?
+  currency                                 String              @db.Char(3)
+  difference_minor                         BigInt?
+  summary                                  String
+  priority                                 Int                 @default(2) @db.SmallInt
+  match_id                                 String?             @db.Uuid
+  run_id                                   String?             @db.Uuid
+  detected_by                              String
+  detected_at                              DateTime            @default(now()) @db.Timestamptz(6)
+  assigned_to_user_id                      String?
+  assigned_by_user_id                      String?
+  assigned_at                              DateTime?           @db.Timestamptz(6)
+  due_at                                   DateTime?           @db.Timestamptz(6)
+  resolution_type                          resolution_type?
+  resolution_note                          String?
+  resolved_by_user_id                      String?
+  resolved_at                              DateTime?           @db.Timestamptz(6)
+  reopened_count                           Int                 @default(0)
+  version                                  Int                 @default(1)
+  created_at                               DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at                               DateTime            @default(now()) @db.Timestamptz(6)
+  number                                   BigInt              @unique @default(autoincrement())
+  adjustment                               adjustment[]
+  user_exception_assigned_by_user_idTouser user?               @relation("exception_assigned_by_user_idTouser", fields: [assigned_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_exception_assigned_to_user_idTouser user?               @relation("exception_assigned_to_user_idTouser", fields: [assigned_to_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  match                                    match?              @relation(fields: [match_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_exception_resolved_by_user_idTouser user?               @relation("exception_resolved_by_user_idTouser", fields: [resolved_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  matching_run                             matching_run?       @relation(fields: [run_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  exception_comment                        exception_comment[]
+  exception_record                         exception_record[]
+
+  @@index([assigned_to_user_id, status], map: "exception_assignee", where: raw("(assigned_to_user_id IS NOT NULL)"))
+  @@index([match_id], map: "exception_by_match", where: raw("(match_id IS NOT NULL)"))
+  @@index([status, category, priority, created_at(sort: Desc), id(sort: Desc)], map: "exception_queue")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model exception_comment {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  exception_id   String    @db.Uuid
+  author_user_id String
+  body           String
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  user           user      @relation(fields: [author_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  exception      exception @relation(fields: [exception_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([exception_id, created_at], map: "exception_comment_thread")
+}
+
+model exception_record {
+  exception_id     String        @db.Uuid
+  source_record_id String        @db.Uuid
+  role             String        @default("evidence")
+  exception        exception     @relation(fields: [exception_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  source_record    source_record @relation(fields: [source_record_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([exception_id, source_record_id])
+  @@index([source_record_id], map: "exception_record_by_record")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model fault_injection {
+  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job_name           String
+  mode               fault_mode
+  remaining          Int
+  delay_ms           Int?
+  created_by_user_id String
+  created_at         DateTime   @default(now()) @db.Timestamptz(6)
+  expires_at         DateTime   @db.Timestamptz(6)
+  user               user       @relation(fields: [created_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([job_name], map: "fault_injection_active", where: raw("(remaining > 0)"))
+}
+
+model idempotency_key {
+  scope      String
+  key        String
+  result     Json?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([scope, key])
+  @@index([created_at], map: "idempotency_key_age")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model import_batch {
+  id                                         String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id                                 String             @db.Uuid
+  file_name                                  String
+  format                                     String
+  content_sha256                             Bytes
+  byte_size                                  Int
+  mapping                                    Json               @default("{}")
+  status                                     import_status      @default(queued)
+  total_rows                                 Int?
+  accepted_rows                              Int                @default(0)
+  rejected_rows                              Int                @default(0)
+  duplicate_rows                             Int                @default(0)
+  error                                      String?
+  created_by_user_id                         String
+  created_at                                 DateTime           @default(now()) @db.Timestamptz(6)
+  started_at                                 DateTime?          @db.Timestamptz(6)
+  finished_at                                DateTime?          @db.Timestamptz(6)
+  voided_at                                  DateTime?          @db.Timestamptz(6)
+  voided_by_user_id                          String?
+  void_reason                                String?
+  number                                     BigInt             @unique @default(autoincrement())
+  source_account                             source_account     @relation(fields: [account_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_import_batch_created_by_user_idTouser user               @relation("import_batch_created_by_user_idTouser", fields: [created_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_import_batch_voided_by_user_idTouser  user?              @relation("import_batch_voided_by_user_idTouser", fields: [voided_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  import_batch_file                          import_batch_file?
+  import_row                                 import_row[]
+  source_record                              source_record[]
+
+  @@unique([account_id, content_sha256], map: "import_batch_no_duplicate_file", where: raw("(status <> 'voided'::import_status)"))
+  @@index([account_id, created_at(sort: Desc)], map: "import_batch_recent")
+}
+
+model import_batch_file {
+  batch_id     String       @id @db.Uuid
+  content      Bytes
+  import_batch import_batch @relation(fields: [batch_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model import_row {
+  id               BigInt             @id @default(autoincrement())
+  batch_id         String             @db.Uuid
+  row_number       Int
+  outcome          import_row_outcome
+  reason_code      String?
+  raw              Json
+  source_record_id String?            @db.Uuid
+  import_batch     import_batch       @relation(fields: [batch_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  source_record    source_record?     @relation(fields: [source_record_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([batch_id, row_number])
+  @@index([batch_id, outcome], map: "import_row_outcome")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model match {
+  id                                   String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  leg                                  match_leg
+  status                               match_status      @default(active)
+  method                               match_method
+  confidence                           Decimal?          @db.Decimal(4, 3)
+  ruleset_id                           String?           @db.Uuid
+  run_id                               String?           @db.Uuid
+  currency                             String            @db.Char(3)
+  expected_minor                       BigInt
+  actual_minor                         BigInt
+  difference_minor                     BigInt?           @default(dbgenerated("(actual_minor - expected_minor)"))
+  tolerance_minor                      BigInt            @default(0)
+  reason                               String?
+  created_by_user_id                   String?
+  created_by_actor                     String            @default("system")
+  created_at                           DateTime          @default(now()) @db.Timestamptz(6)
+  requires_approval                    Boolean           @default(false)
+  approved_by_user_id                  String?
+  approved_at                          DateTime?         @db.Timestamptz(6)
+  reversed_at                          DateTime?         @db.Timestamptz(6)
+  reversed_by_user_id                  String?
+  reversal_reason                      String?
+  version                              Int               @default(1)
+  number                               BigInt            @unique @default(autoincrement())
+  adjustment                           adjustment[]
+  exception                            exception[]
+  user_match_approved_by_user_idTouser user?             @relation("match_approved_by_user_idTouser", fields: [approved_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_match_created_by_user_idTouser  user?             @relation("match_created_by_user_idTouser", fields: [created_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_match_reversed_by_user_idTouser user?             @relation("match_reversed_by_user_idTouser", fields: [reversed_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  matching_ruleset                     matching_ruleset? @relation(fields: [ruleset_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  matching_run                         matching_run?     @relation(fields: [run_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  match_item                           match_item[]
+
+  @@unique([id, leg])
+  @@index([leg, status, created_at(sort: Desc), id(sort: Desc)], map: "match_list")
+  @@index([run_id], map: "match_run", where: raw("(run_id IS NOT NULL)"))
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model match_item {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id         String        @db.Uuid
+  leg              match_leg
+  source_record_id String        @db.Uuid
+  side             match_side
+  sign             Int           @default(1) @db.SmallInt
+  allocated_minor  BigInt
+  is_active        Boolean       @default(true)
+  created_at       DateTime      @default(now()) @db.Timestamptz(6)
+  match            match         @relation(fields: [match_id, leg], references: [id, leg], onDelete: NoAction, onUpdate: NoAction)
+  source_record    source_record @relation(fields: [source_record_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([match_id, source_record_id])
+  @@unique([source_record_id, leg], map: "match_item_one_active_per_leg", where: raw("is_active"))
+  @@index([match_id], map: "match_item_by_match")
+  @@index([source_record_id], map: "match_item_by_record")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model matching_ruleset {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version            Int            @unique
+  rules              Json
+  note               String?
+  is_active          Boolean        @unique(map: "matching_ruleset_one_active", where: raw("is_active")) @default(false)
+  created_by_user_id String?
+  created_at         DateTime       @default(now()) @db.Timestamptz(6)
+  match              match[]
+  user               user?          @relation(fields: [created_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  matching_run       matching_run[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model matching_run {
+  id                   String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scope                Json
+  status               run_status        @default(queued)
+  triggered_by         String            @default("system")
+  triggered_by_user_id String?
+  ruleset_id           String?           @db.Uuid
+  counts               Json              @default("{}")
+  error                String?
+  created_at           DateTime          @default(now()) @db.Timestamptz(6)
+  started_at           DateTime?         @db.Timestamptz(6)
+  finished_at          DateTime?         @db.Timestamptz(6)
+  exception            exception[]
+  match                match[]
+  matching_ruleset     matching_ruleset? @relation(fields: [ruleset_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                 user?             @relation(fields: [triggered_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model provider_event {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id           String                 @db.Uuid
+  dedupe_key           String
+  event_type           String
+  external_event_id    String?
+  occurred_at          DateTime?              @db.Timestamptz(6)
+  received_at          DateTime               @default(now()) @db.Timestamptz(6)
+  payload              Json
+  headers              Json                   @default("{}")
+  status               event_status           @default(received)
+  attempts             Int                    @default(0)
+  processed_at         DateTime?              @db.Timestamptz(6)
+  last_error           String?
+  correlation_id       String?
+  source_account       source_account         @relation(fields: [account_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_event_raw   provider_event_raw?
+  provider_transaction provider_transaction[]
+
+  @@unique([account_id, dedupe_key])
+  @@index([status, received_at], map: "provider_event_backlog", where: raw("(status = ANY (ARRAY['received'::event_status, 'awaiting_dependency'::event_status, 'failed'::event_status]))"))
+  @@index([account_id, event_type, received_at(sort: Desc)], map: "provider_event_by_type")
+}
+
+model provider_event_raw {
+  event_id         String         @id @db.Uuid
+  raw_body         Bytes
+  signature_scheme String
+  provider_event   provider_event @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model provider_sync_state {
+  account_id           String         @id @db.Uuid
+  account_kind         account_kind   @default(provider)
+  last_attempt_at      DateTime?      @db.Timestamptz(6)
+  last_success_at      DateTime?      @db.Timestamptz(6)
+  last_error           String?
+  consecutive_failures Int            @default(0)
+  cursor               Json           @default("{}")
+  updated_at           DateTime       @default(now()) @db.Timestamptz(6)
+  source_account       source_account @relation(fields: [account_id, account_kind], references: [id, kind], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model provider_transaction {
+  id                         String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id                 String                 @db.Uuid
+  kind                       provider_txn_kind
+  provider_ref               String
+  reference                  String?
+  parent_id                  String?                @db.Uuid
+  parent_ref                 String?
+  amount_minor               BigInt
+  fee_minor                  BigInt                 @default(0)
+  currency                   String                 @db.Char(3)
+  status                     txn_status
+  provider_status            String?
+  occurred_at                DateTime?              @db.Timestamptz(6)
+  last_event_id              String?                @db.Uuid
+  last_event_at              DateTime?              @db.Timestamptz(6)
+  version                    Int                    @default(1)
+  created_at                 DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime               @default(now()) @db.Timestamptz(6)
+  source_account             source_account         @relation(fields: [account_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_event             provider_event?        @relation(fields: [last_event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_transaction       provider_transaction?  @relation("provider_transactionToprovider_transaction", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  other_provider_transaction provider_transaction[] @relation("provider_transactionToprovider_transaction")
+  source_record              source_record?
+
+  @@unique([account_id, kind, provider_ref])
+  @@index([account_id, reference], map: "provider_txn_by_reference", where: raw("(reference IS NOT NULL)"))
+  @@index([account_id, parent_ref], map: "provider_txn_parked_refunds", where: raw("((parent_id IS NULL) AND (parent_ref IS NOT NULL))"))
+}
+
+model session {
+  id        String   @id
+  userId    String
+  token     String   @unique
+  expiresAt DateTime @db.Timestamptz(6)
+  user      user     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model simulator_run {
+  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scenario           String
+  seed               BigInt
+  params             Json       @default("{}")
+  status             run_status @default(queued)
+  started_by_user_id String?
+  created_at         DateTime   @default(now()) @db.Timestamptz(6)
+  finished_at        DateTime?  @db.Timestamptz(6)
+  user               user?      @relation(fields: [started_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model source_account {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind                 account_kind
+  name                 String
+  provider_code        String?
+  bank_name            String?
+  account_mask         String?
+  currency             String                 @default("NGN") @db.Char(3)
+  is_active            Boolean                @default(true)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  import_batch         import_batch[]
+  provider_event       provider_event[]
+  provider_sync_state  provider_sync_state[]
+  provider_transaction provider_transaction[]
+  source_record        source_record[]
+
+  @@unique([id, kind])
+  @@unique([kind, name])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model source_record {
+  id                      String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id              String                @db.Uuid
+  account_kind            account_kind
+  kind                    record_kind
+  direction               money_direction
+  external_id             String
+  reference               String?
+  amount_minor            BigInt
+  fee_minor               BigInt                @default(0)
+  deduction_minor         BigInt                @default(0)
+  net_minor               BigInt
+  currency                String                @db.Char(3)
+  occurred_at             DateTime              @db.Timestamptz(6)
+  value_date              DateTime?             @db.Date
+  due_date                DateTime?             @db.Date
+  natural_key             String
+  origin                  ingestion_origin
+  import_batch_id         String?               @db.Uuid
+  provider_transaction_id String?               @unique @db.Uuid
+  attrs                   Json                  @default("{}")
+  created_at              DateTime              @default(now()) @db.Timestamptz(6)
+  voided_at               DateTime?             @db.Timestamptz(6)
+  voided_by_user_id       String?
+  void_reason             String?
+  exception_record        exception_record[]
+  import_row              import_row[]
+  match_item              match_item[]
+  source_account          source_account        @relation(fields: [account_id, account_kind], references: [id, kind], onDelete: NoAction, onUpdate: NoAction)
+  import_batch            import_batch?         @relation(fields: [import_batch_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_transaction    provider_transaction? @relation(fields: [provider_transaction_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                    user?                 @relation(fields: [voided_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([account_id, kind, external_id])
+  @@unique([account_id, natural_key])
+  @@index([account_id, kind, value_date], map: "source_record_bank_window", where: raw("(value_date IS NOT NULL)"))
+  @@index([import_batch_id], map: "source_record_batch", where: raw("(import_batch_id IS NOT NULL)"))
+  @@index([kind, amount_minor, occurred_at], map: "source_record_candidates", where: raw("(voided_at IS NULL)"))
+  @@index([kind, occurred_at(sort: Desc), id(sort: Desc)], map: "source_record_list", where: raw("(voided_at IS NULL)"))
+  @@index([reference], map: "source_record_reference", where: raw("(reference IS NOT NULL)"))
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model user {
+  id                                                 String              @id
+  name                                               String
+  email                                              String              @unique
+  emailVerified                                      Boolean             @default(false)
+  image                                              String?
+  createdAt                                          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt                                          DateTime            @default(now()) @db.Timestamptz(6)
+  role                                               String              @default("VIEWER")
+  isActive                                           Boolean             @default(true)
+  account                                            account[]
+  adjustment_adjustment_approved_by_user_idTouser    adjustment[]        @relation("adjustment_approved_by_user_idTouser")
+  adjustment_adjustment_created_by_user_idTouser     adjustment[]        @relation("adjustment_created_by_user_idTouser")
+  adjustment_adjustment_reversed_by_user_idTouser    adjustment[]        @relation("adjustment_reversed_by_user_idTouser")
+  exception_exception_assigned_by_user_idTouser      exception[]         @relation("exception_assigned_by_user_idTouser")
+  exception_exception_assigned_to_user_idTouser      exception[]         @relation("exception_assigned_to_user_idTouser")
+  exception_exception_resolved_by_user_idTouser      exception[]         @relation("exception_resolved_by_user_idTouser")
+  exception_comment                                  exception_comment[]
+  fault_injection                                    fault_injection[]
+  import_batch_import_batch_created_by_user_idTouser import_batch[]      @relation("import_batch_created_by_user_idTouser")
+  import_batch_import_batch_voided_by_user_idTouser  import_batch[]      @relation("import_batch_voided_by_user_idTouser")
+  match_match_approved_by_user_idTouser              match[]             @relation("match_approved_by_user_idTouser")
+  match_match_created_by_user_idTouser               match[]             @relation("match_created_by_user_idTouser")
+  match_match_reversed_by_user_idTouser              match[]             @relation("match_reversed_by_user_idTouser")
+  matching_ruleset                                   matching_ruleset[]
+  matching_run                                       matching_run[]
+  session                                            session[]
+  simulator_run                                      simulator_run[]
+  source_record                                      source_record[]
+}
+
+model verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model worker_heartbeat {
+  worker_id    String   @id
+  started_at   DateTime @db.Timestamptz(6)
+  last_seen_at DateTime @default(now()) @db.Timestamptz(6)
+  version      String?
+  details      Json     @default("{}")
+
+  @@index([last_seen_at(sort: Desc)], map: "worker_heartbeat_recent")
+}
+
+enum account_kind {
+  internal
+  provider
+  bank
+}
+
+enum adjustment_status {
+  applied
+  pending_approval
+  rejected
+  reversed
+}
+
+enum adjustment_type {
+  fee_difference
+  write_off
+  rounding
+  correction
+}
+
+enum audit_actor_type {
+  user
+  system
+  job
+  simulator
+}
+
+enum event_status {
+  received
+  processed
+  awaiting_dependency
+  failed
+  ignored
+}
+
+enum exception_category {
+  amount_mismatch
+  missing_in_provider
+  missing_in_bank
+  missing_internal
+  duplicate
+  unexpected_fee
+  unmatched_refund
+  settlement_overdue
+  other
+}
+
+enum exception_status {
+  open
+  assigned
+  in_progress
+  pending_approval
+  resolved
+}
+
+enum fault_mode {
+  fail_next
+  delay
+}
+
+enum import_row_outcome {
+  accepted
+  rejected
+  duplicate
+}
+
+enum import_status {
+  queued
+  processing
+  completed
+  completed_with_errors
+  failed
+  voided
+}
+
+enum ingestion_origin {
+  import
+  webhook
+  api
+  sync
+  simulator
+}
+
+enum match_leg {
+  internal_to_provider
+  payments_to_settlement
+  settlement_to_bank
+}
+
+enum match_method {
+  auto
+  suggestion_accepted
+  manual
+}
+
+enum match_side {
+  left
+  right
+}
+
+enum match_status {
+  active
+  reversed
+}
+
+enum money_direction {
+  inflow
+  outflow
+}
+
+enum provider_txn_kind {
+  charge
+  refund
+}
+
+enum record_kind {
+  internal_payment
+  internal_refund
+  provider_payment
+  provider_refund
+  provider_settlement
+  bank_credit
+  bank_debit
+}
+
+enum resolution_type {
+  matched_manually
+  adjusted
+  written_off
+  provider_error
+  bank_error
+  duplicate_confirmed
+  false_positive
+  auto_resolved
+}
+
+enum run_status {
+  queued
+  running
+  completed
+  failed
+}
+
+enum txn_status {
+  pending
+  processing
+  succeeded
+  failed
+  reversed
 }

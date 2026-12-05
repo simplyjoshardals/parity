@@ -85,6 +85,10 @@ describe("compose settings this slice depends on", () => {
     expect(compose).toMatch(/image: postgres:17\b/);
   });
 
+  it("mounts db-kit read-only, because pnpm db:suite runs the suite inside the container", () => {
+    expect(compose).toMatch(/\.\/db-kit:\/db-kit:ro/);
+  });
+
   it("mounts the init scripts read-only", () => {
     expect(compose).toMatch(/\.\/infra\/postgres\/init:\/docker-entrypoint-initdb\.d:ro/);
   });
