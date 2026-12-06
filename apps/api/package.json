@@ -4,10 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
+    "start": "tsx --env-file-if-exists=../../.env src/server.ts",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@fastify/helmet": "catalog:",
+    "@parity/db": "workspace:*",
+    "fastify": "catalog:",
+    "fastify-plugin": "catalog:"
+  },
   "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
     "typescript": "catalog:",
-    "@types/node": "catalog:"
+    "vitest": "catalog:"
   }
 }

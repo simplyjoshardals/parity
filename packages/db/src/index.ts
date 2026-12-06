@@ -14,3 +14,4 @@ export type {
   DatabaseEnvResult,
   DatabaseVariable,
 } from "./database-env.js";
+export { pingDatabase } from "./ping.js";

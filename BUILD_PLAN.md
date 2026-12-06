@@ -120,12 +120,12 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: GitHub Actions: install, lint, type-check, unit tests, and, on the Compose Postgres (a `services:` container cannot run the init scripts, ADR 0005), the db-kit suite and `prisma migrate diff --exit-code`.
   - Done when: A push runs everything and goes green. The db-kit suite (84 checks) and the drift check run in CI.
   - Needs: T0.4
-- [ ] **T0.6. Fastify skeleton** (3h) **NEW**
-  - Build: App factory, plugins for correlation id (`X-Correlation-Id`), Pino logging, the problem+json error handler, Helmet, `/healthz` and `/readyz`.
+- [x] **T0.6. Fastify skeleton** (3h) **NEW**
+  - Build: App factory, plugins for correlation id (`X-Correlation-Id`), Pino logging, the problem+json error handler, Helmet, `/healthz` and `/readyz` (root paths, not under `/api/v1`; ADR 0006).
   - Done when: `inject()` tests: health ok, unknown route returns problem+json with a `code`, correlation id echoed.
   - Needs: T0.1
 - [ ] **T0.7. Contracts package, first schemas** (2h)
-  - Build: Zod schemas for Money (decimal-string minor), Problem, pagination, and the record list item. Error code constants.
+  - Build: Zod schemas for Money (decimal-string minor), Problem, pagination, and the record list item. Error code constants. Move the Problem type and the code table out of apps/api/src/problem.ts and make the API import them (ADR 0006).
   - Done when: The API and web both import the same schema. A test rejects a float amount.
   - Needs: T0.1
 - [ ] **T0.8. `GET /records` (minimal, dev-only unauthenticated)** (3h) **NEW**

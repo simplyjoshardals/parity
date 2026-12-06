@@ -20,7 +20,7 @@ pnpm test
 | ------------------- | --------------------------------------------------------------------------- |
 | `pnpm -r typecheck` | `tsc --noEmit` in every workspace                                           |
 | `pnpm lint`         | ESLint across the repo, including the import boundary rules                 |
-| `pnpm test`         | Vitest: the boundary-rule tests in `tools/lint` and the `packages/db` tests |
+| `pnpm test`         | Vitest: boundary rules (`tools/lint`), `packages/db` and `apps/api` tests   |
 | `pnpm format`       | Prettier, write mode (`pnpm format:check` is the read-only check)           |
 | `pnpm db:verify`    | Role and privilege checks inside the running database container            |
 | `pnpm db:generate`  | Regenerate the Prisma client (run it after changing the schema)             |
@@ -93,6 +93,34 @@ database called `recon_suite` (never the dev database), applies migration 0001, 
   login cannot create a shadow database); `db push` does not, so do not run it. Never edit a
   migration that has been applied: Prisma will not notice, so add a new one. They need a shadow database or would
   rewrite the schema, and the migrations are hand-made SQL.
+
+## API (Fastify)
+
+```bash
+docker compose up -d --wait db           # /readyz needs the database
+pnpm --filter @parity/api dev            # http://127.0.0.1:4000, restarts on save
+curl.exe -i http://127.0.0.1:4000/healthz    # on Linux or macOS: curl -i
+curl.exe -i http://127.0.0.1:4000/readyz
+curl.exe -i http://127.0.0.1:4000/nope
+```
+
+In PowerShell `curl` is an alias for another command, so type `curl.exe`.
+
+| Variable       | Default     | Meaning                                                                |
+| -------------- | ----------- | ---------------------------------------------------------------------- |
+| `DATABASE_URL` | none        | Required. The API login (`recon_api_login`). The API never needs the owner login. |
+| `HOST`         | `127.0.0.1` | Only this machine can connect. A container will set `0.0.0.0`.         |
+| `PORT`         | `4000`      | 1 to 65535.                                                            |
+| `LOG_LEVEL`    | `info`      | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`.        |
+
+- A bad or missing variable stops the start with one line per problem, and no password in it.
+- `/healthz` says the process is alive. `/readyz` also checks the database and answers 503
+  `SERVICE_UNAVAILABLE` when it cannot. Both sit outside `/api/v1`, and the proxy will not route them.
+- Every response carries `X-Correlation-Id`. Send your own (letters, digits, `.`, `_`, `-`, up to
+  64 characters) or the API makes one. Errors are `application/problem+json` with a `code`.
+- Logs are JSON lines, one per event, each with `correlationId`. Probe requests are not logged.
+- The tests (`apps/api/test`) use `inject()`: no port, no database. `pnpm test` runs them.
+- ADR: `docs/adr/0006-fastify-skeleton.md`.
 
 ## Layout
 

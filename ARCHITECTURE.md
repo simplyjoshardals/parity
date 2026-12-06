@@ -275,6 +275,8 @@ Honest trade-offs:
 
 **Change my mind if:** Spike 3 shows the Zod type provider or auth integration creating friction beyond a day, or you decide NestJS exposure is a priority.
 
+**Settled in T0.6 (ADR 0006):** pinned `fastify` 5.12.8, `@fastify/helmet` 13.2.0 and `fastify-plugin` 6.0.1 in the catalog. `buildApp()` in `apps/api/src/app.ts` registers the plugins and never listens; `server.ts` is the only process entry. The request id comes from a validated `genReqId` and the logs name it `correlationId`. Errors are RFC 9457 problem details from one handler, and no exception message reaches a response. Fastify's built-in Ajv coerces types and reports only the first error, which T0b.5 and T0.7 must account for (ADR 0006, consequences).
+
 ### 3.3 Frontend and API contract
 
 - **Recommend:** `packages/contracts` contains Zod schemas for request bodies, query params, responses, error problem objects and job payloads. The API uses them as Fastify schemas. The frontend uses their inferred types and a thin typed fetch client (`apps/web/lib/api`) that validates responses in development.
@@ -371,7 +373,7 @@ Honest trade-offs:
 
 ### 3.13 Logging and observability
 
-- **Recommend:** Pino (Fastify's built-in logger) in the API and the same logger configuration in the worker. A correlation id is generated or accepted at the edge, logged on every line, carried in job payloads and stored on audit rows. `/healthz` (process alive) and `/readyz` (database reachable) on API and worker. A job-status page backed by pg-boss tables. Redact secrets and raw payloads in logs. Full metrics and tracing are post-MVP.
+- **Recommend:** Pino (Fastify's built-in logger) in the API and the same logger configuration in the worker. A correlation id is generated or accepted at the edge, logged on every line, carried in job payloads and stored on audit rows. `/healthz` (process alive) and `/readyz` (database reachable) on API and worker. On the API they are root paths outside `/api/v1` that the proxy does not route, and a caller's correlation id is accepted only if it matches `[A-Za-z0-9._-]{1,64}` (built in T0.6, ADR 0006). A job-status page backed by pg-boss tables. Redact secrets and raw payloads in logs. Full metrics and tracing are post-MVP.
 
 ### 3.14 Simulator
 
@@ -505,9 +507,11 @@ The MVP needs **no paid or third-party service**. Everything runs locally with D
       components/
       lib/api/              typed fetch client built on packages/contracts
     api/                    Fastify
-      src/server.ts         build app, register plugins, listen, graceful shutdown
+      src/app.ts            app factory: registers plugins and routes, never listens
+      src/server.ts         read env, listen, graceful shutdown
+      src/config.ts         environment validation
       src/plugins/          auth, errors (problem+json), rate-limit, swagger, helmet
-      src/routes/           one folder per feature: transactions, matches,
+      src/routes/           one folder per feature: health, transactions, matches,
                             exceptions, imports, audit, admin, simulator
       src/webhooks/         per-provider plugin: raw parser, verify, ingest
       src/hooks/            request id, actor resolution
@@ -680,9 +684,11 @@ Status key: **Verified** = read in the official documentation or the project's o
 | Better Auth with Fastify | Verified | Official Fastify guide: catch-all handler and `auth.api.getSession` with `fromNodeHeaders`; ESM required | Spike 3 |
 | Better Auth with Prisma | Verified | `@better-auth/prisma-adapter`; Prisma 7 plus `@prisma/adapter-pg`; schema generation supported, migration not | Spike 3 |
 | Better Auth roles, base path, rate limits | Unverified | Not confirmed in the pages read | Spike 3 |
-| Fastify 5 | Verified | Requires Node 20 or newer; stricter JSON Schema requirements; split type-provider validator and serializer types | Pin current patch version |
+| Fastify 5 | Verified | Requires Node 20 or newer; stricter JSON Schema requirements; split type-provider validator and serializer types | Pinned exact 5.12.8 (T0.6, ADR 0006) |
 | `fastify-type-provider-zod` | Verified | Versions 5.x and newer need Zod 4 and Fastify 5; a 6.1.0 release exists; works with `@fastify/swagger` | Follow its README for the Zod import path; pin versions |
-| `@fastify/helmet`, `cors`, `rate-limit`, `multipart`, `swagger` | Unverified | Seen only in secondary summaries and examples | Pin and record versions in Spike 3 |
+| `@fastify/helmet` | Verified (6 Dec 2026, npm registry and tests) | 13.2.0 works with Fastify 5.12.8: its headers are on 404 and 500 problem responses too. 13.2.1 was two days old and skipped | Pinned exact 13.2.0 (ADR 0006) |
+| `@fastify/cors`, `rate-limit`, `multipart`, `swagger` | Unverified | Seen only in secondary summaries and examples | Pin and record versions in Spike 3 |
+| Fastify 5.12.8 request ids, validation and parsing | Verified (6 Dec 2026, `inject()` tests) | `requestIdLogLabel` as a top-level option is deprecated (use `logController`); the default `genReqId` trusts the inbound header; the built-in Ajv coerces types (a number passes for a string field) and stops at the first error; the default parser also accepts `text/plain` | Handled in T0.6 (ADR 0006). Carry the coercion and first-error findings into T0b.5 and T0.7 |
 | Node.js | Verified | Node 26 Active LTS since 28 Oct 2026; 24 Maintenance LTS to 30 Apr 2028; 22 to 30 Apr 2027; 20 end of life | Confirm Prisma 7 and Better Auth on 24 and 26 in CI (open: T0.5 runs Node 24 only) |
 | TypeScript 7 with typescript-eslint | Verified (3 Dec 2026, npm registry) | npm `latest` is TypeScript 7.0.2; typescript-eslint 8.74.0 declares support for TypeScript `>=4.8.4 <6.1.0` | Pinned TypeScript 6.0.3 (ADR 0001). Re-check when typescript-eslint supports 7 |
 | Prisma 7.10.1 set and its install behaviour | Verified (4 Dec 2026, npm registry and a working install) | `prisma` latest tag is 8.0.0-rc.39; `@prisma/client` and `@prisma/adapter-pg` latest are 7.10.1 and the client's peer on `prisma` is `*`. An empty schema validates and generates, the generated client typechecks under NodeNext and TypeScript 6.0.3, and connects as `recon_api_login` through `@prisma/adapter-pg`. pnpm 12 needs an allow or deny decision for the install scripts of `prisma`, `@prisma/engines` and `esbuild` | Pinned exact 7.10.1 (ADR 0003). `prisma migrate` and `db pull` against these roles were verified in T0.4 (next row) |

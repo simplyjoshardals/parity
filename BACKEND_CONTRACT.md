@@ -19,11 +19,12 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 | Filtering and sorting | Whitelisted query parameters per endpoint. Sort is fixed per endpoint (newest first unless stated). Unknown parameters are rejected with `VALIDATION_FAILED`. |
 | Optimistic concurrency | Mutable resources return `version`. Mutations send `expectedVersion` in the body. A mismatch returns `VERSION_CONFLICT` with the current resource. |
 | Idempotency | Creating POSTs accept `Idempotency-Key` (a uuid). The same key and body replays the first response. The same key with a different body returns `IDEMPOTENCY_KEY_REUSED`. Required from the UI on: manual match, resolve, import, comment. |
-| Correlation | Every response carries `X-Correlation-Id`. The same id is in error bodies, logs, job payloads and audit rows. The UI shows it in error states. |
+| Correlation | Every response carries `X-Correlation-Id`. The same id is in error bodies, logs, job payloads and audit rows. The UI shows it in error states. A caller may send its own id; it is used only if it matches `[A-Za-z0-9._-]{1,64}`, otherwise the API generates one (`c-` and 8 hex digits). |
 | Errors | RFC 9457 problem details (`application/problem+json`), shape in 1.1. |
 | Authentication | Session cookie set by Better Auth, first-party (single origin). No tokens in browser storage. |
 | Authorization | Checked in `application`. The UI hides what a role cannot do, but never relies on that. |
 | Rate limits | Sign-in strict, webhooks generous, everything else moderate. `429 RATE_LIMITED` with `Retry-After`. |
+| Probes | `GET /healthz` (process alive) and `GET /readyz` (dependencies reachable) sit at the root, outside `/api/v1`, and the proxy does not route them. They need no session and are not for the UI, which uses `/api/v1/ops/health`. `/readyz` answers `503 SERVICE_UNAVAILABLE` when a check fails. |
 
 ### 1.1 Problem details shape
 
@@ -50,7 +51,7 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 | `ACCOUNT_DEACTIVATED` | 403 | User has `isActive = false` | Sign-in error "This account has been turned off." |
 | `FORBIDDEN` | 403 | Role lacks the action | Inline "Changing this needs the Analyst role." or the 403 page |
 | `NOT_FOUND` | 404 | Unknown id (also used for disabled simulator) | 404 page |
-| `VALIDATION_FAILED` | 422 | Body or query invalid | Field errors from `errors[]`, summary at top |
+| `VALIDATION_FAILED` | 422 | Body or query invalid, including a body that is not valid JSON | Field errors from `errors[]`, summary at top |
 | `REASON_REQUIRED` | 422 | Manual match, reverse, void, resolve, reopen without a non-blank reason or note | Field error on the reason field |
 | `VERSION_CONFLICT` | 409 | `expectedVersion` is stale | Conflict banner, keep the user's unsaved text |
 | `RECORD_ALREADY_MATCHED` | 409 | A record is already in an active match in that leg | Highlight the records in `errors[]`, "Your match was not applied." |
@@ -60,8 +61,8 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 | `CURRENCY_MISMATCH` | 422 | Items in different currencies | Field error |
 | `RECORD_DUPLICATE` | 409 | Internal payment with an existing external id | "Already recorded as ORD-1001." with a link |
 | `DUPLICATE_FILE` | 409 | Same content already imported (not voided) | "This file was already imported on <time> (IMP-0004). Nothing was added." |
-| `FILE_TOO_LARGE` | 413 | Over the upload limit | Wizard error |
-| `UNSUPPORTED_FILE_TYPE` | 415 | Not CSV or JSON | Wizard error |
+| `FILE_TOO_LARGE` | 413 | Over the upload limit, or any request body over its route's limit | Wizard error |
+| `UNSUPPORTED_FILE_TYPE` | 415 | Not CSV or JSON, or any request with a content type its route does not accept | Wizard error |
 | `IMPORT_MAPPING_INVALID` | 422 | Required columns unmapped or unparseable | Mapping step highlights columns |
 | `EXCEPTION_ALREADY_RESOLVED` | 409 | Action on a resolved exception that requires an open one | Conflict banner |
 | `INVALID_TRANSITION` | 422 | Status change not allowed from the current state | Inline message, refresh |
@@ -70,6 +71,7 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 | `RATE_LIMITED` | 429 | Too many requests | "Slow down for a moment." with a retry time |
 | `WEBHOOK_SIGNATURE_INVALID` | 401 | Bad or missing signature (webhook only) | Not shown to users |
 | `AUDIT_REQUIRED` | 500 | A change was attempted without an audit row (a bug) | Generic error with reference |
+| `SERVICE_UNAVAILABLE` | 503 | A dependency the API needs is down (a `/readyz` check failed) | Generic "try again shortly" error state with the reference |
 | `INTERNAL_ERROR` | 500 | Anything else | "Nothing was changed" error state |
 
 ---
