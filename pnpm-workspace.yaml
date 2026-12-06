@@ -21,6 +21,7 @@ catalog:
   typescript: 6.0.3
   typescript-eslint: 8.74.0
   vitest: 5.1.2
+  zod: 4.6.7
 
 # pnpm 12 refuses to install until every dependency that ships an install script is allowed or
 # denied on purpose. All three are denied, because install scripts run vendor code on your machine.

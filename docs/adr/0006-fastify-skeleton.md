@@ -42,9 +42,9 @@ probes live.
    | Anything else | `INTERNAL_ERROR` (500), fixed text |
 
    No exception message, stack or path ever reaches a response. The real error goes to the log,
-   with the id the caller was shown. The Problem type and codes live in the API for now and move to
-   `packages/contracts` in T0.7. `problem.test.ts` reads BACKEND_CONTRACT.md and fails if a code or
-   its HTTP status is missing from the catalogue.
+   with the id the caller was shown. Update, T0.7 (ADR 0007): the Problem type and the code table moved
+   to `packages/contracts`, whose `errors.test.ts` now does the check against BACKEND_CONTRACT.md, in
+   both directions. The API keeps only the wording.
 5. **Contract changes made with this task** (BACKEND_CONTRACT.md): a new code
    `SERVICE_UNAVAILABLE` (503); the "When" text of `VALIDATION_FAILED`, `FILE_TOO_LARGE` and
    `UNSUPPORTED_FILE_TYPE` widened from uploads to request bodies in general; a "Probes" row and the

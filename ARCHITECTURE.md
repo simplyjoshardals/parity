@@ -287,6 +287,8 @@ Honest trade-offs:
 - **Alternatives:** tRPC (excellent DX but couples frontend and backend and removes a language-neutral API, which hurts the simulator, CLI and portfolio story); GraphQL (overkill here); generated clients via `openapi-typescript` (a good later upgrade if drift bites).
 - **Change my mind if:** shared Zod types prove awkward for response shaping, in which case generate the client from OpenAPI instead.
 
+**Settled in T0.7 (ADR 0007):** `zod` 4.6.7 pinned. `packages/contracts` has one entry point, and the API and the web app import the same schemas for money (a decimal string that rejects every float), problem details, keyset pagination and the record list item. The error code table lives there too, for all 26 codes, and a test checks it against `BACKEND_CONTRACT.md` in both directions. Request schemas are strict and response schemas strip unknown fields. Ids use `z.guid()`, because `z.uuid()` rejects some ids that Postgres accepts.
+
 ### 3.4 Authentication and sessions: Better Auth (decided)
 
 - **Decision:** Better Auth runs **inside the API** (Fastify), uses the Prisma adapter, owns the session tables in Postgres and sets an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie. Roles (`ADMIN`, `ANALYST`, `VIEWER`) live on the user.
@@ -685,6 +687,7 @@ Status key: **Verified** = read in the official documentation or the project's o
 | Better Auth with Prisma | Verified | `@better-auth/prisma-adapter`; Prisma 7 plus `@prisma/adapter-pg`; schema generation supported, migration not | Spike 3 |
 | Better Auth roles, base path, rate limits | Unverified | Not confirmed in the pages read | Spike 3 |
 | Fastify 5 | Verified | Requires Node 20 or newer; stricter JSON Schema requirements; split type-provider validator and serializer types | Pinned exact 5.12.8 (T0.6, ADR 0006) |
+| `zod` | Verified (6 Dec 2026, tests) | 4.6.7: `z.uuid()` enforces RFC version bits and rejects some ids Postgres accepts (use `z.guid()`); a refinement still runs after a failed pattern; schemas with pipes and transforms convert to JSON Schema, keeping a string's pattern for input but not for output | Pinned exact 4.6.7 (ADR 0007) |
 | `fastify-type-provider-zod` | Verified | Versions 5.x and newer need Zod 4 and Fastify 5; a 6.1.0 release exists; works with `@fastify/swagger` | Follow its README for the Zod import path; pin versions |
 | `@fastify/helmet` | Verified (6 Dec 2026, npm registry and tests) | 13.2.0 works with Fastify 5.12.8: its headers are on 404 and 500 problem responses too. 13.2.1 was two days old and skipped | Pinned exact 13.2.0 (ADR 0006) |
 | `@fastify/cors`, `rate-limit`, `multipart`, `swagger` | Unverified | Seen only in secondary summaries and examples | Pin and record versions in Spike 3 |

@@ -45,6 +45,8 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 
 ### 1.2 Error code catalogue
 
+`packages/contracts/src/errors.ts` holds this table in code, and its test fails if the two disagree.
+
 | Code | HTTP | When | UI behaviour |
 | --- | --- | --- | --- |
 | `UNAUTHENTICATED` | 401 | No or expired session | Redirect to sign-in with the "session ended" notice |
@@ -151,6 +153,8 @@ Record list item:
                         { "leg": "settlement_to_bank", "state": "disputed", "difference": { "minor": "-15000", "currency": "NGN" }, "matchId": "…", "exceptionId": "…" } ] }
 }
 ```
+
+`reference` and `valueDate` are `null` when the record has none. `trail.ownStage` is `null` for a `bank_debit`, which has no place on the trail (section 4.1), and `trail.links` always has three entries, one per leg, so the UI can draw three links for every record. The schema is `RecordListItemSchema` in `packages/contracts`.
 
 ### 3.4 Matches
 

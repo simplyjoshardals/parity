@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ERROR_STATUS, ProblemSchema } from "@parity/contracts";
 import { describe, expect, it } from "vitest";
 import {
   buildProblem,
@@ -9,9 +7,6 @@ import {
   problemTypeUri,
   type ProblemCode,
 } from "../src/problem.js";
-
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const contract = readFileSync(path.join(repoRoot, "BACKEND_CONTRACT.md"), "utf8");
 
 describe("problem details", () => {
   it("builds the shape of BACKEND_CONTRACT.md section 1.1", () => {
@@ -62,13 +57,17 @@ describe("problem details", () => {
   });
 });
 
-describe("the code table against BACKEND_CONTRACT.md section 1.2", () => {
+describe("the API's problem table", () => {
   const codes = Object.keys(PROBLEMS) as ProblemCode[];
 
-  it.each(codes)("%s is in the catalogue with the same HTTP status", (code) => {
-    const row = new RegExp(`^\\| \`${code}\` \\| (\\d{3}) \\|`, "m").exec(contract);
+  // The catalogue in BACKEND_CONTRACT.md is checked against the shared table in packages/contracts.
+  it.each(codes)("%s takes its HTTP status from the shared table", (code) => {
+    expect(PROBLEMS[code].status).toBe(ERROR_STATUS[code]);
+  });
 
-    expect(row, `${code} is missing from the catalogue in BACKEND_CONTRACT.md`).not.toBeNull();
-    expect(Number(row?.[1])).toBe(PROBLEMS[code].status);
+  it.each(codes)("%s builds a problem that the shared schema accepts", (code) => {
+    const problem = buildProblem({ code, correlationId: "c-91ab3f" });
+
+    expect(ProblemSchema.safeParse(problem).success).toBe(true);
   });
 });

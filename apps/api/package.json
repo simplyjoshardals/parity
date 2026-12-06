@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@fastify/helmet": "catalog:",
+    "@parity/contracts": "workspace:*",
     "@parity/db": "workspace:*",
     "fastify": "catalog:",
     "fastify-plugin": "catalog:"

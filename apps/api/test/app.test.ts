@@ -1,3 +1,4 @@
+import { ERROR_STATUS, ProblemSchema } from "@parity/contracts";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, LOG_REDACTION, type App } from "../src/app.js";
@@ -355,6 +356,64 @@ describe("error handler", () => {
 
     expect(response.statusCode).toBe(415);
     expect(response.json<{ code: string }>().code).toBe("UNSUPPORTED_FILE_TYPE");
+  });
+});
+
+describe("every problem response matches the shared schema", () => {
+  it("is parsed by ProblemSchema from @parity/contracts, with status and code consistent", async () => {
+    const api = quietApp({
+      readiness: [
+        {
+          name: "database",
+          check: async () => {
+            throw new Error("down");
+          },
+        },
+      ],
+    });
+    api.get("/boom", async () => {
+      throw new Error("secret");
+    });
+    api.get("/problem", async () => {
+      throw new ProblemError("VALIDATION_FAILED", "Check the fields.", [
+        { path: "reason", code: "REQUIRED", message: "Required" },
+      ]);
+    });
+    api.post("/echo", async (request) => request.body);
+    api.post("/small", { bodyLimit: 16 }, async () => ({ ok: true }));
+
+    const responses = await Promise.all([
+      api.inject({ method: "GET", url: "/nope" }),
+      api.inject({ method: "GET", url: "/boom" }),
+      api.inject({ method: "GET", url: "/problem" }),
+      api.inject({ method: "GET", url: "/readyz" }),
+      api.inject({
+        method: "POST",
+        url: "/echo",
+        headers: { "content-type": "application/json" },
+        payload: "{not json",
+      }),
+      api.inject({ method: "POST", url: "/small", payload: { padding: "x".repeat(200) } }),
+      api.inject({
+        method: "POST",
+        url: "/echo",
+        headers: { "content-type": "application/xml" },
+        payload: "<a/>",
+      }),
+    ]);
+
+    expect(responses.map((response) => response.statusCode)).toEqual([
+      404, 500, 422, 503, 422, 413, 415,
+    ]);
+    for (const response of responses) {
+      const parsed = ProblemSchema.safeParse(response.json());
+      expect(parsed.success, response.body).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data.status).toBe(response.statusCode);
+        expect(parsed.data.status).toBe(ERROR_STATUS[parsed.data.code]);
+        expect(parsed.data.correlationId).toBe(response.headers["x-correlation-id"]);
+      }
+    }
   });
 });
 

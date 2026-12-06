@@ -1,72 +1,60 @@
-// Problem details (RFC 9457) for the API: the shape in BACKEND_CONTRACT.md section 1.1 and the
-// codes of section 1.2 that this app can produce so far. Pure code: no Fastify, no I/O.
-//
-// T0.7 moves the Problem shape and the code constants into packages/contracts, and this file then
-// imports them from there. The UI branches on `code` only, never on `detail`.
+import { ERROR_STATUS, type ErrorCode, type FieldError, type Problem } from "@parity/contracts";
+
+// Problem details (RFC 9457) for the API: the shape in BACKEND_CONTRACT.md section 1.1.
+// The Problem shape, the codes and their HTTP statuses live in packages/contracts, shared with the
+// web app. What stays here is the API's own wording and the code that builds a problem.
+// The UI branches on `code` only, never on `detail`.
+
+export type { FieldError, Problem };
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 export const PROBLEM_TYPE_BASE = "https://parity.example/problems";
 
 type ProblemSpec = {
-  readonly status: number;
+  readonly status: number; // always ERROR_STATUS[code]: never type a number here
   readonly title: string;
   /** Default human text. Fixed on purpose: nothing from an exception ever reaches a response. */
   readonly detail: string;
 };
 
-/** Codes from BACKEND_CONTRACT.md section 1.2. A test checks status and presence against the doc. */
+/**
+ * The codes this app can produce so far, with their wording. Add an entry when a slice first needs
+ * a code; its status always comes from the shared table, so the two can never disagree.
+ */
 export const PROBLEMS = {
   VALIDATION_FAILED: {
-    status: 422,
+    status: ERROR_STATUS.VALIDATION_FAILED,
     title: "Validation failed",
     detail: "The request did not pass validation.",
   },
   NOT_FOUND: {
-    status: 404,
+    status: ERROR_STATUS.NOT_FOUND,
     title: "Not found",
     detail: "The requested resource does not exist.",
   },
   FILE_TOO_LARGE: {
-    status: 413,
+    status: ERROR_STATUS.FILE_TOO_LARGE,
     title: "Request too large",
     detail: "The request is larger than this route accepts.",
   },
   UNSUPPORTED_FILE_TYPE: {
-    status: 415,
+    status: ERROR_STATUS.UNSUPPORTED_FILE_TYPE,
     title: "Unsupported content type",
     detail: "This route does not accept that content type.",
   },
   SERVICE_UNAVAILABLE: {
-    status: 503,
+    status: ERROR_STATUS.SERVICE_UNAVAILABLE,
     title: "Service unavailable",
     detail: "The service is not ready to handle requests. Try again shortly.",
   },
   INTERNAL_ERROR: {
-    status: 500,
+    status: ERROR_STATUS.INTERNAL_ERROR,
     title: "Internal error",
     detail: "Something went wrong on our side. Quote the reference if you ask for help.",
   },
-} as const satisfies Record<string, ProblemSpec>;
+} as const satisfies Partial<Record<ErrorCode, ProblemSpec>>;
 
 export type ProblemCode = keyof typeof PROBLEMS;
-
-export type FieldError = {
-  /** Where the problem is, in the contract's notation: `items[1].recordId`. */
-  readonly path: string;
-  readonly code: string;
-  readonly message: string;
-};
-
-export type Problem = {
-  readonly type: string;
-  readonly title: string;
-  readonly status: number;
-  readonly code: ProblemCode;
-  readonly detail: string;
-  readonly correlationId: string;
-  /** Present for validation failures and other field-level problems. */
-  readonly errors?: readonly FieldError[];
-};
 
 /** Throw this from a route or a use case to answer with a specific problem. */
 export class ProblemError extends Error {
@@ -103,6 +91,6 @@ export function buildProblem(input: {
     code: input.code,
     detail: input.detail ?? spec.detail,
     correlationId: input.correlationId,
-    ...(input.errors && input.errors.length > 0 ? { errors: input.errors } : {}),
+    ...(input.errors && input.errors.length > 0 ? { errors: [...input.errors] } : {}),
   };
 }

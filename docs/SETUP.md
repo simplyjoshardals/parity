@@ -20,7 +20,7 @@ pnpm test
 | ------------------- | --------------------------------------------------------------------------- |
 | `pnpm -r typecheck` | `tsc --noEmit` in every workspace                                           |
 | `pnpm lint`         | ESLint across the repo, including the import boundary rules                 |
-| `pnpm test`         | Vitest: boundary rules (`tools/lint`), `packages/db` and `apps/api` tests   |
+| `pnpm test`         | Vitest: every package's tests and the boundary rules in `tools/lint`        |
 | `pnpm format`       | Prettier, write mode (`pnpm format:check` is the read-only check)           |
 | `pnpm db:verify`    | Role and privilege checks inside the running database container            |
 | `pnpm db:generate`  | Regenerate the Prisma client (run it after changing the schema)             |
@@ -126,7 +126,7 @@ In PowerShell `curl` is an alias for another command, so type `curl.exe`.
 
 `apps/web`, `apps/api`, `apps/worker`, `packages/{contracts,domain,application,db}` and
 `tools/lint`, plus `infra/postgres` for the database scripts and `.github/workflows` for CI. `packages/db` holds the Prisma schema
-and config, the client factory and the connection check. Shared tool versions live in the `catalog:` block of `pnpm-workspace.yaml`.
+and config, the client factory and the connection check. `packages/contracts` holds the Zod schemas that the API and the web app share (money, problem details, pagination, records) and the error code table, which a test checks against `BACKEND_CONTRACT.md`. Shared tool versions live in the `catalog:` block of `pnpm-workspace.yaml`.
 See `docs/adr/0001-monorepo-tooling.md` for why.
 
 ## Import boundaries
