@@ -128,7 +128,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Zod schemas for Money (decimal-string minor), Problem, pagination, and the record list item. Error code constants. Done in ADR 0007
   - Done when: The API and web both import the same schema. A test rejects a float amount.
   - Needs: T0.1
-- [ ] **T0.8. `GET /records` (minimal, dev-only unauthenticated)** (3h) **NEW**
+- [x] **T0.8. `GET /records` (minimal, dev-only unauthenticated)** (3h) **NEW**
   - Build: Keyset pagination over `source_record` through a repository. Temporary `ALLOW_UNAUTHENTICATED_DEV=true` bypass that logs a warning and is off by default.
   - Done when: Returns the 29 seeded records with money as strings. `inject()` test. A test proves it is refused when the flag is off.
   - Needs: T0.4, T0.6, T0.7
@@ -341,7 +341,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Unit tests for all kinds and states including `unreached`.
   - Needs: T2.1
 - [ ] **T2.3. 100k dataset and benchmark** (2.5h)
-  - Build: Generator for 120k records with about 108k active items and a repeatable benchmark query.
+  - Build: Generator for 120k records with about 108k active items and a repeatable benchmark query and the unfiltered newest-first list query (source_record_list leads with kind, ADR 0008).
   - Done when: Benchmark script prints p50 and p95 for the trail query.
   - Needs: T2.1
 - [ ] **T2.4. `GET /records` full** (3h)

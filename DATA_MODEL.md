@@ -795,6 +795,8 @@ CREATE INDEX idempotency_key_age         ON idempotency_key (created_at);
 CREATE INDEX fault_injection_active      ON fault_injection (job_name) WHERE remaining > 0;
 ```
 
+> **Note (T0.8, ADR 0008):** `source_record_list` leads with `kind`, so a newest-first list across all kinds cannot use it for ordering. That is fine at 29 rows. T2.3's benchmark at 100k records must measure the unfiltered list query and choose between a partial index on `(occurred_at DESC, id DESC)` and always filtering by `kind`.
+
 ### 4.12 Migration 0012: Row level security and grants
 
 ```sql

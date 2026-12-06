@@ -16,6 +16,7 @@
     "db:generate": "pnpm --filter @parity/db generate",
     "db:check": "pnpm --filter @parity/db db:check",
     "db:suite": "pnpm --filter @parity/db db:suite",
+    "test:db": "pnpm --filter @parity/db test:db",
     "db:migrate": "pnpm --filter @parity/db migrate"
   },
   "devDependencies": {

@@ -43,7 +43,9 @@ temporary copy of the problem type and the code table inside `apps/api`.
    and `valueDate` are nullable, because the columns are. `trail.ownStage` is null for a bank debit,
    which has no place on the trail (section 4.1), and `trail.links` always has exactly three
    entries, one per leg. `occurredAt` is an ISO 8601 UTC timestamp with a trailing `Z`, and
-   `valueDate` is a calendar date. BACKEND_CONTRACT.md section 3.3 now says so.
+   `valueDate` is a calendar date. BACKEND_CONTRACT.md section 3.3 now says so. Update, T0.8 (ADR 0008):
+   the schema is split into `RecordRowSchema` (everything but the trail) and `RecordListItemSchema`
+   (the row plus the trail), and the list answers with rows until T2.x.
 9. **A test converts the schemas to JSON Schema** in both directions, so a change that breaks the
    OpenAPI work of T0b.5 fails in the slice that caused it.
 10. **The web workspace proves it reads the same schemas** with a test that imports only

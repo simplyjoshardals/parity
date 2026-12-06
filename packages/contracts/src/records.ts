@@ -48,7 +48,11 @@ export const TrailSchema = z.object({
   links: z.array(TrailLinkSchema).length(3),
 });
 
-export const RecordListItemSchema = z.object({
+/**
+ * A record's facts, without its trail. GET /records answers with these until the trail is derived
+ * (T2.1 and T2.2); then the list item below takes over.
+ */
+export const RecordRowSchema = z.object({
   id: IdSchema,
   kind: RecordKindSchema,
   accountId: IdSchema,
@@ -63,9 +67,12 @@ export const RecordListItemSchema = z.object({
   /** The settlement or bank value date, when there is one. */
   valueDate: z.iso.date().nullable(),
   voided: z.boolean(),
-  trail: TrailSchema,
 });
+
+/** The full list item of BACKEND_CONTRACT.md section 3.3: the row plus its trail. */
+export const RecordListItemSchema = RecordRowSchema.extend({ trail: TrailSchema });
 
 export type TrailLink = z.infer<typeof TrailLinkSchema>;
 export type Trail = z.infer<typeof TrailSchema>;
+export type RecordRow = z.infer<typeof RecordRowSchema>;
 export type RecordListItem = z.infer<typeof RecordListItemSchema>;

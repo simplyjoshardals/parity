@@ -27,6 +27,11 @@ export const PROBLEMS = {
     title: "Validation failed",
     detail: "The request did not pass validation.",
   },
+  UNAUTHENTICATED: {
+    status: ERROR_STATUS.UNAUTHENTICATED,
+    title: "Authentication required",
+    detail: "Sign in to continue.",
+  },
   NOT_FOUND: {
     status: ERROR_STATUS.NOT_FOUND,
     title: "Not found",

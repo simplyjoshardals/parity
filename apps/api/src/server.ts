@@ -1,4 +1,4 @@
-import { classifyDatabaseError, createPrismaClient, pingDatabase } from "@parity/db";
+import { classifyDatabaseError, createPrismaClient, listRecords, pingDatabase } from "@parity/db";
 import { buildApp } from "./app.js";
 import { describeApiEnvError, parseApiEnv } from "./config.js";
 
@@ -19,6 +19,8 @@ const prisma = createPrismaClient(env.databaseUrl);
 
 const app = buildApp({
   logger: { level: env.logLevel },
+  allowUnauthenticatedDev: env.allowUnauthenticatedDev,
+  recordsRepository: { list: (input) => listRecords(prisma, input) },
   readiness: [
     {
       name: "database",

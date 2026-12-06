@@ -12,6 +12,7 @@
     "db:check": "tsx --env-file-if-exists=../../.env scripts/check-connection.ts",
     "typecheck": "tsc --noEmit",
     "db:suite": "tsx --env-file-if-exists=../../.env scripts/run-suite.ts",
+    "test:db": "tsx --env-file-if-exists=../../.env scripts/test-db.ts",
     "migrate": "prisma migrate deploy"
   },
   "devDependencies": {

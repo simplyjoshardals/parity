@@ -27,6 +27,7 @@ pnpm test
 | `pnpm db:check`     | Connect through Prisma with both URLs and check what each login may do      |
 | `pnpm db:migrate`   | Apply the Prisma migrations to the dev database (`prisma migrate deploy`)   |
 | `pnpm db:suite`     | Build a scratch database with Prisma and run the 84 db-kit checks on it     |
+| `pnpm test:db`      | Run the `*.db.test.ts` tests on the seeded scratch database                 |
 
 ## Database (Postgres in Compose)
 
@@ -112,6 +113,8 @@ In PowerShell `curl` is an alias for another command, so type `curl.exe`.
 | `HOST`         | `127.0.0.1` | Only this machine can connect. A container will set `0.0.0.0`.         |
 | `PORT`         | `4000`      | 1 to 65535.                                                            |
 | `LOG_LEVEL`    | `info`      | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`.        |
+| `NODE_ENV`     | `development` | `development`, `test` or `production`.                               |
+| `ALLOW_UNAUTHENTICATED_DEV` | `false` | TEMPORARY (T0.8). Exactly `true` opens `/api/v1` with no sign-in. See below. |
 
 - A bad or missing variable stops the start with one line per problem, and no password in it.
 - `/healthz` says the process is alive. `/readyz` also checks the database and answers 503
@@ -119,8 +122,42 @@ In PowerShell `curl` is an alias for another command, so type `curl.exe`.
 - Every response carries `X-Correlation-Id`. Send your own (letters, digits, `.`, `_`, `-`, up to
   64 characters) or the API makes one. Errors are `application/problem+json` with a `code`.
 - Logs are JSON lines, one per event, each with `correlationId`. Probe requests are not logged.
-- The tests (`apps/api/test`) use `inject()`: no port, no database. `pnpm test` runs them.
-- ADR: `docs/adr/0006-fastify-skeleton.md`.
+- The tests (`apps/api/test`) use `inject()`: no port, no database. `pnpm test` runs them. The tests
+  that need a real database end in `.db.test.ts` and skip themselves; `pnpm test:db` runs them (below).
+- ADRs: `docs/adr/0006-fastify-skeleton.md`, `0007-contracts-package.md`, `0008-records-list-endpoint.md`.
+
+### Records endpoint and the development flag (T0.8)
+
+`GET /api/v1/records?limit=50&cursor=...` lists records newest first, 50 by default and 100 at most.
+Each response has `items` and `nextCursor`, which is `null` on the last page. Money is a string
+(`"minor": "970000"`), never a number. There are no filters and no `trail` yet, and any other
+parameter is refused with 422.
+
+There is no sign-in yet, so **every `/api/v1` route answers 401 unless `ALLOW_UNAUTHENTICATED_DEV` is
+exactly `true`**. With it on, anyone who can reach the port can read, the API logs a warning at startup
+and on every request, and it refuses to start if `NODE_ENV` is `production`. Leave it off unless you are
+developing on this machine. Real sign-in (T1.x) removes the flag.
+
+The 29 seeded records exist only in the scratch database `recon_suite`, not in `recon`. To see them,
+point the API at it. In PowerShell, from the repo root:
+
+```powershell
+docker compose up -d --wait db
+pnpm db:suite --build-only                  # builds and seeds recon_suite
+# Your DATABASE_URL from .env, with the database name changed from recon to recon_suite:
+$env:DATABASE_URL = "postgresql://recon_api_login:<password from .env>@127.0.0.1:5432/recon_suite"
+$env:ALLOW_UNAUTHENTICATED_DEV = "true"
+pnpm --filter @parity/api start
+curl.exe -i "http://127.0.0.1:4000/api/v1/records?limit=3"
+# when you are done, in the same window:
+Remove-Item Env:DATABASE_URL, Env:ALLOW_UNAUTHENTICATED_DEV
+```
+
+Variables already set in the window win over `.env`, which is why this works without editing the file.
+
+`pnpm test:db` runs the database tests against `recon_suite` as the API's own login, so build it first
+(`pnpm db:suite --build-only`). They only read, or write inside a transaction that is rolled back, so
+the seed is left as it was. CI runs them after the drift check and before the 84 checks.
 
 ## Layout
 

@@ -1,9 +1,9 @@
 import {
   MoneySchema,
   ProblemSchema,
-  RecordListItemSchema,
+  RecordRowSchema,
   pageOf,
-  type RecordListItem,
+  type RecordRow,
 } from "@parity/contracts";
 import { describe, expect, it } from "vitest";
 
@@ -28,26 +28,17 @@ const responseBody = JSON.stringify({
       occurredAt: "2026-11-03T13:20:00Z",
       valueDate: null,
       voided: false,
-      trail: {
-        ownStage: 3,
-        summary: "Settlement matched to the bank",
-        links: [
-          { leg: "internal_to_provider", state: "matched" },
-          { leg: "payments_to_settlement", state: "matched" },
-          { leg: "settlement_to_bank", state: "pending" },
-        ],
-      },
     },
   ],
   nextCursor: "b2Zmc2V0OjUw",
 });
 
 describe("the web workspace reads the shared contracts", () => {
-  it("parses a page of records and gets typed values out of it", () => {
-    const page = pageOf(RecordListItemSchema).parse(JSON.parse(responseBody));
-    const first: RecordListItem | undefined = page.items[0];
+  it("parses a page of records (the list has no trail until T2.x) and gets typed values out of it", () => {
+    const page = pageOf(RecordRowSchema).parse(JSON.parse(responseBody));
+    const first: RecordRow | undefined = page.items[0];
 
-    expect(first?.trail.links).toHaveLength(3);
+    expect(first?.kind).toBe("provider_settlement");
     // Money arrives as text and becomes a bigint only when the UI needs to calculate.
     expect(BigInt(first?.net.minor ?? "0") - BigInt(first?.amount.minor ?? "0")).toBe(-15000n);
   });
@@ -57,7 +48,7 @@ describe("the web workspace reads the shared contracts", () => {
     const record = tampered.items[0];
     if (record) record.amount = { minor: 9700.5, currency: "NGN" };
 
-    expect(pageOf(RecordListItemSchema).safeParse(tampered).success).toBe(false);
+    expect(pageOf(RecordRowSchema).safeParse(tampered).success).toBe(false);
     expect(MoneySchema.safeParse({ minor: 9700.5, currency: "NGN" }).success).toBe(false);
   });
 

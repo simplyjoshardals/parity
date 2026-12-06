@@ -21,7 +21,7 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 | Idempotency | Creating POSTs accept `Idempotency-Key` (a uuid). The same key and body replays the first response. The same key with a different body returns `IDEMPOTENCY_KEY_REUSED`. Required from the UI on: manual match, resolve, import, comment. |
 | Correlation | Every response carries `X-Correlation-Id`. The same id is in error bodies, logs, job payloads and audit rows. The UI shows it in error states. A caller may send its own id; it is used only if it matches `[A-Za-z0-9._-]{1,64}`, otherwise the API generates one (`c-` and 8 hex digits). |
 | Errors | RFC 9457 problem details (`application/problem+json`), shape in 1.1. |
-| Authentication | Session cookie set by Better Auth, first-party (single origin). No tokens in browser storage. |
+| Authentication | Session cookie set by Better Auth, first-party (single origin). No tokens in browser storage. Until sign-in exists (T1.x), every route under `/api/v1` answers `401 UNAUTHENTICATED`; a development-only flag can open them with a warning, and the API refuses to start with it in production (ADR 0008). |
 | Authorization | Checked in `application`. The UI hides what a role cannot do, but never relies on that. |
 | Rate limits | Sign-in strict, webhooks generous, everything else moderate. `429 RATE_LIMITED` with `Retry-After`. |
 | Probes | `GET /healthz` (process alive) and `GET /readyz` (dependencies reachable) sit at the root, outside `/api/v1`, and the proxy does not route them. They need no session and are not for the UI, which uses `/api/v1/ops/health`. `/readyz` answers `503 SERVICE_UNAVAILABLE` when a check fails. |
@@ -41,7 +41,7 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 }
 ```
 
-`errors` is present for validation failures and field-level problems. `current` carries the latest resource on `VERSION_CONFLICT`. Human text lives in `detail`, but the UI branches on `code` only.
+`errors` is present for validation failures and field-level problems. A field error's `code` is an upper-case word: the API uses `UNKNOWN_PARAMETER` and `INVALID_CURSOR` itself, and the validator's own (`REQUIRED`, `TOO_BIG` and so on) for the rest. `current` carries the latest resource on `VERSION_CONFLICT`. Human text lives in `detail`, but the UI branches on `code` only.
 
 ### 1.2 Error code catalogue
 
@@ -136,6 +136,8 @@ Roles: V = Viewer, A = Analyst, D = Admin (each includes the roles to its right 
 | `GET /api/v1/records/{id}/history` | Any | Audit entries for the record and its matches (keyset) |
 | `POST /api/v1/records` | A | Intake of internal payments or refunds (origin `api`). Errors: `RECORD_DUPLICATE`, `VALIDATION_FAILED` |
 | `POST /api/v1/records/{id}/void` | A | `{ reason }`. Errors: `RECORD_HAS_ACTIVE_MATCH`, `REASON_REQUIRED` |
+
+Until T2.x, `GET /api/v1/records` is the minimal version (T0.8, ADR 0008). It accepts only `limit` and `cursor`, excludes voided records, orders newest first with ties broken by id, and returns each record **without `trail`** (`RecordRowSchema` in `packages/contracts`). Every filter in the table is rejected with `VALIDATION_FAILED` and a field error `UNKNOWN_PARAMETER` until the slice that adds it. A cursor this API did not issue, or one that was altered, is a field error `INVALID_CURSOR` at path `cursor`.
 
 Record list item:
 

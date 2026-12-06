@@ -13,21 +13,37 @@ describe("parseApiEnv", () => {
   it("applies the defaults when only DATABASE_URL is set", () => {
     expect(parseApiEnv({ DATABASE_URL })).toEqual({
       ok: true,
-      value: { host: "127.0.0.1", port: 4000, logLevel: "info", databaseUrl: DATABASE_URL },
+      value: {
+        nodeEnv: "development",
+        host: "127.0.0.1",
+        port: 4000,
+        logLevel: "info",
+        databaseUrl: DATABASE_URL,
+        allowUnauthenticatedDev: false,
+      },
     });
   });
 
   it("reads every variable", () => {
     const result = parseApiEnv({
+      NODE_ENV: "test",
       HOST: "0.0.0.0",
       PORT: "8080",
       LOG_LEVEL: "debug",
       DATABASE_URL: `  ${DATABASE_URL}  `,
+      ALLOW_UNAUTHENTICATED_DEV: "true",
     });
 
     expect(result).toEqual({
       ok: true,
-      value: { host: "0.0.0.0", port: 8080, logLevel: "debug", databaseUrl: DATABASE_URL },
+      value: {
+        nodeEnv: "test",
+        host: "0.0.0.0",
+        port: 8080,
+        logLevel: "debug",
+        databaseUrl: DATABASE_URL,
+        allowUnauthenticatedDev: true,
+      },
     });
   });
 
@@ -86,5 +102,77 @@ describe("parseApiEnv", () => {
     const errors = errorsOf({ DATABASE_URL: "mysql://recon_api_login:hunter2@127.0.0.1/recon" });
 
     for (const error of errors) expect(describeApiEnvError(error)).not.toContain("hunter2");
+  });
+
+  describe("NODE_ENV", () => {
+    it.each(["development", "test", "production"])("accepts %s", (nodeEnv) => {
+      expect(parseApiEnv({ DATABASE_URL, NODE_ENV: nodeEnv }).ok).toBe(true);
+    });
+
+    it.each(["prod", "Production", "staging", "1"])("rejects %s", (nodeEnv) => {
+      expect(errorsOf({ DATABASE_URL, NODE_ENV: nodeEnv })).toEqual([
+        expect.objectContaining({ variable: "NODE_ENV" }),
+      ]);
+    });
+  });
+
+  describe("ALLOW_UNAUTHENTICATED_DEV (temporary, T0.8)", () => {
+    const flag = (value: string | undefined) => {
+      const result = parseApiEnv({ DATABASE_URL, ALLOW_UNAUTHENTICATED_DEV: value });
+      return result.ok ? result.value.allowUnauthenticatedDev : null;
+    };
+
+    it("is off when unset, blank or false", () => {
+      expect(flag(undefined)).toBe(false);
+      expect(flag("")).toBe(false);
+      expect(flag("  ")).toBe(false);
+      expect(flag("false")).toBe(false);
+    });
+
+    it("is on only for exactly true", () => {
+      expect(flag("true")).toBe(true);
+      expect(flag(" true ")).toBe(true);
+    });
+
+    it.each(["TRUE", "True", "1", "yes", "on", "ture", "enabled"])(
+      "refuses %s instead of guessing, so a typo cannot switch it on",
+      (value) => {
+        expect(errorsOf({ DATABASE_URL, ALLOW_UNAUTHENTICATED_DEV: value })).toEqual([
+          expect.objectContaining({ variable: "ALLOW_UNAUTHENTICATED_DEV" }),
+        ]);
+      },
+    );
+
+    it("is refused in production, so a copied .env cannot open a deployed API", () => {
+      const errors = errorsOf({
+        DATABASE_URL,
+        NODE_ENV: "production",
+        ALLOW_UNAUTHENTICATED_DEV: "true",
+      });
+
+      expect(errors).toEqual([
+        expect.objectContaining({
+          variable: "ALLOW_UNAUTHENTICATED_DEV",
+          reason: expect.stringContaining("production"),
+        }),
+      ]);
+      expect(describeApiEnvError(errors[0] as ApiEnvError)).toContain("production");
+    });
+
+    it("is allowed in production only when it is false", () => {
+      expect(
+        parseApiEnv({ DATABASE_URL, NODE_ENV: "production", ALLOW_UNAUTHENTICATED_DEV: "false" })
+          .ok,
+      ).toBe(true);
+      expect(parseApiEnv({ DATABASE_URL, NODE_ENV: "production" }).ok).toBe(true);
+    });
+
+    it("is allowed in development and test", () => {
+      for (const nodeEnv of ["development", "test"]) {
+        expect(
+          parseApiEnv({ DATABASE_URL, NODE_ENV: nodeEnv, ALLOW_UNAUTHENTICATED_DEV: "true" }).ok,
+        ).toBe(true);
+      }
+    });
   });
 });

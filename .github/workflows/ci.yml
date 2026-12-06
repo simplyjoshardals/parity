@@ -63,7 +63,11 @@ jobs:
       # 2. Drift: columns, indexes and generated expressions against schema.prisma. Exit code 2
       #    means a difference. Run before the checks, which insert fixture rows.
       - run: pnpm db:suite --prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
-      # 3. The 84 checks (CHECKs, triggers, policies, grants). Fails unless exactly 84 pass.
+      # 3. The API's database tests (T0.8): the records repository and GET /records against the seeded
+      #    scratch database, as the API's own login. They only read, or write inside a transaction
+      #    that is rolled back, but they run before the 84 checks, whose fixtures change the counts.
+      - run: pnpm test:db
+      # 4. The 84 checks (CHECKs, triggers, policies, grants). Fails unless exactly 84 pass.
       - run: pnpm db:suite --tests-only
       - if: failure()
         run: docker compose logs db

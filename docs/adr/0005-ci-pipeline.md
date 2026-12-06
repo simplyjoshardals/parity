@@ -26,6 +26,8 @@ ADR 0004 expected T0.5 to need a variant of `pnpm db:suite` that talks to a CI P
    fixture rows, so the drift check runs first, on the same pristine build that
    `docs/prisma-drift.md` measured. The drift check goes through `pnpm db:suite --prisma`, which
    points the Prisma CLI at the scratch database `recon_suite`, never the dev database.
+   Update, T0.8 (ADR 0008): `pnpm test:db` runs between the drift check and the 84 checks, on the
+   same pristine build. It only reads or rolls back, but the checks' fixtures change what it counts.
 4. **Tool versions come from the repo.** Node from `.nvmrc`, pnpm from `packageManager`, so CI
    cannot drift from a developer machine. The runner image is named (`ubuntu-24.04`), not
    `ubuntu-latest`, so a runner upgrade is a reviewed change.

@@ -15,3 +15,5 @@ export type {
   DatabaseVariable,
 } from "./database-env.js";
 export { pingDatabase } from "./ping.js";
+export { listRecords } from "./records.js";
+export type { ListRecordsInput, ListRecordsResult, RecordPosition, RecordRow } from "./records.js";

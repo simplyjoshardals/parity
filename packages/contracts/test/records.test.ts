@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { RecordListItemSchema, pageOf, type RecordListItem } from "../src/index.js";
+import {
+  RecordListItemSchema,
+  RecordRowSchema,
+  pageOf,
+  type RecordListItem,
+} from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -207,6 +212,32 @@ describe("RecordListItemSchema", () => {
     expect(Page.safeParse({ items: [contractExample], nextCursor: null }).success).toBe(true);
     expect(
       Page.safeParse({ items: [item((d) => (d["amount"] = 1.5))], nextCursor: null }).success,
+    ).toBe(false);
+  });
+});
+
+describe("RecordRowSchema (the list until the trail exists)", () => {
+  const row: Record<string, unknown> = { ...contractExample };
+  delete row["trail"];
+
+  it("accepts the contract's example without its trail", () => {
+    expect(RecordRowSchema.parse(row)).toEqual(row);
+  });
+
+  it("is the list item minus the trail, so the two cannot drift", () => {
+    expect(RecordListItemSchema.safeParse(row).success).toBe(false);
+    expect(RecordListItemSchema.safeParse({ ...row, trail: contractExample.trail }).success).toBe(
+      true,
+    );
+  });
+
+  it("drops a trail if one is sent, instead of failing", () => {
+    expect(RecordRowSchema.parse(contractExample)).not.toHaveProperty("trail");
+  });
+
+  it("still rejects a float amount", () => {
+    expect(
+      RecordRowSchema.safeParse({ ...row, amount: { minor: 9700.5, currency: "NGN" } }).success,
     ).toBe(false);
   });
 });

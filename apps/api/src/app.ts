@@ -1,8 +1,10 @@
 import Fastify, { LogController } from "fastify";
 import { correlationIdHook, genReqId } from "./hooks/correlation-id.js";
+import { createRequireAccess } from "./hooks/dev-access.js";
 import { errorsPlugin } from "./plugins/errors.js";
 import { helmetPlugin } from "./plugins/helmet.js";
 import { healthRoutes, type ReadinessCheck } from "./routes/health/index.js";
+import { recordsRoutes, type RecordsRepository } from "./routes/records/index.js";
 
 export type BuildAppOptions = {
   /** `false` silences logging (tests). A stream lets a test capture the JSON lines. */
@@ -10,6 +12,10 @@ export type BuildAppOptions = {
   /** What /readyz checks. Empty means ready as soon as the process is up. */
   readonly readiness?: readonly ReadinessCheck[];
   readonly readinessTimeoutMs?: number;
+  /** The records routes exist only when a repository is given, so tests can build a bare app. */
+  readonly recordsRepository?: RecordsRepository;
+  /** TEMPORARY (T0.8): open the protected routes with no sign-in. Off unless true. */
+  readonly allowUnauthenticatedDev?: boolean;
 };
 
 const PROBE_PATHS = new Set(["/healthz", "/readyz"]);
@@ -58,6 +64,21 @@ export function buildApp(options: BuildAppOptions = {}) {
     readiness: options.readiness ?? [],
     timeoutMs: options.readinessTimeoutMs ?? 2_000,
   });
+
+  const allowUnauthenticatedDev = options.allowUnauthenticatedDev ?? false;
+  if (allowUnauthenticatedDev) {
+    app.log.warn(
+      { flag: "ALLOW_UNAUTHENTICATED_DEV" },
+      "ALLOW_UNAUTHENTICATED_DEV is on: protected routes are open to anyone who can reach this port. Development only.",
+    );
+  }
+  if (options.recordsRepository) {
+    void app.register(recordsRoutes, {
+      prefix: "/api/v1",
+      repository: options.recordsRepository,
+      requireAccess: createRequireAccess({ allowUnauthenticatedDev }),
+    });
+  }
 
   return app;
 }

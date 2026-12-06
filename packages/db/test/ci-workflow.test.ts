@@ -119,6 +119,16 @@ describe("the database job", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  it("runs the API's database tests on the freshly seeded database, before the 84 checks insert fixtures (T0.8)", () => {
+    const order = [
+      position("run: pnpm db:suite --build-only"),
+      position("run: pnpm test:db"),
+      position("run: pnpm db:suite --tests-only"),
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(rootScripts["test:db"]).toBe("pnpm --filter @parity/db test:db");
+  });
+
   it("makes the drift check fail the job on any difference (--exit-code)", () => {
     expect(workflow).toContain(diff);
   });
