@@ -469,7 +469,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Needs: T4b.2
 - [ ] **T4b.7. Matches pages** (3h)
   - Build: List with filters and the difference-not-zero view, detail as a statement with a double rule.
-  - Done when: Zero difference renders muted, non-zero in the danger colour with parentheses.
+  - Done when: Zero difference renders muted, non-zero in the danger colour (negative in parentheses, positive with a plus).
   - Needs: T4b.6
 - [ ] **T4b.8. Engine reproduces the seed** (2.5h)
   - Build: Feed the seed's raw records to the engine and compare with the seeded matches and exceptions.

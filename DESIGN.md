@@ -272,8 +272,11 @@ Amounts arrive from the API as `{ minor: "970000", currency: "NGN" }`, where `mi
 
 - The symbol `₦` is smaller (0.85em) and muted. The integer part is ink. The decimal point and kobo digits are `--muted`.
 - Mono, tabular, **right-aligned** in tables, with right-aligned column headers.
-- Thousands separated by commas. Always two decimals.
-- **Differences** are signed: negative as `(150.00)` in danger colour, positive with a leading `+`. A zero difference shows `0.00` in muted ink, never in danger.
+- Thousands separated by commas. Always two decimals. (NGN only in the MVP: the contract carries no currency exponent, so every currency gets two.)
+- **Negatives** are written in parentheses with the symbol inside: `(₦150.00)`, never with a minus sign. What is shown is what is copied.
+- **Differences** are signed: negative as `(₦150.00)` in danger colour, positive as `+₦150.00` in danger colour. A zero difference shows `₦0.00` in muted ink, never in danger. A negative plain amount (not a difference) keeps the parentheses but stays in ink: danger is only for money that disagrees.
+- **Alignment:** the closing parenthesis hangs, and a figure without one reserves an invisible one, so the decimal points line up down a column.
+- **An amount that cannot be shown** (not whole digits, outside signed 64-bit, a malformed currency) renders a visible "invalid amount" mark. It never shows a guessed figure.
 - **Totals and differences** sit above a double rule.
 - Other currencies: show the ISO code before the number (`USD 12.00`).
 - Click copies the formatted value. The element's `title` shows the integer kobo. A receipt strip confirms.
