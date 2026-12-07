@@ -8,3 +8,4 @@ db-kit.zip
 repomix-output.xml
 # Prettier would rewrite the tables in the design docs.
 *.md
+next-env.d.ts

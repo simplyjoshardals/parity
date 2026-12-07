@@ -1,0 +1,152 @@
+/* Parity design tokens. Source of truth: DESIGN.md sections 1, 2 and 7. Keep the values in step. */
+@import "tailwindcss";
+
+/* Dark mode follows the attribute on <html>, not the media query (DESIGN.md 1.5). */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Runtime variables. :root is the light theme. A theme swap changes these, never the CSS. */
+:root {
+  --paper: #f7f3ea;
+  --sheet: #fffdf8;
+  --sunk: #efe9da;
+  --ink: #1f2a24;
+  --muted: #5b665f;
+  --rule: #ddd6c6;
+  --rule-strong: #8a8270;
+  --accent: #1f5d46;
+  --accent-ink: #ffffff;
+  --accent-soft: #dce9e1;
+  --danger: #b3341f;
+  --danger-soft: #f3dcd5;
+  --warning: #8a5a00;
+  --warning-soft: #f1e3c4;
+  --positive: #1f6b3a;
+  --focus: #1f2a24;
+  --hatch: rgba(179, 52, 31, 0.45);
+  --backdrop: rgba(18, 22, 18, 0.45);
+
+  /* Motion (DESIGN.md section 7). Nothing uses these yet. */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 360ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --paper: #121612;
+  --sheet: #1a201b;
+  --sunk: #0e120e;
+  --ink: #ede8da;
+  --muted: #a3ab9f;
+  --rule: #2c352e;
+  --rule-strong: #6e7b6c;
+  --accent: #6fcf9b;
+  --accent-ink: #121612;
+  --accent-soft: #22372b;
+  --danger: #ff8a73;
+  --danger-soft: #3a2420;
+  --warning: #e3b341;
+  --warning-soft: #3a3018;
+  --positive: #7bd99a;
+  --focus: #ede8da;
+  --hatch: rgba(255, 138, 115, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.6);
+
+  color-scheme: dark;
+}
+
+/*
+  `inline` makes utilities read the runtime variables above instead of baking their values in,
+  which is what lets one class work in both themes. Every token points straight at a runtime
+  variable, the supported pattern (DESIGN.md 1.5).
+
+  The three resets at the top remove Tailwind's defaults, so a class that DESIGN.md bans (a
+  shadow, a radius above 2px, a stock palette colour) does not compile. Only tokens exist.
+*/
+@theme inline {
+  --color-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --radius-*: initial;
+
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-positive: var(--positive);
+
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-ui: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-source-code), ui-monospace, Menlo, monospace;
+  /* Written out in full, not as var(--font-ui): with `inline` that variable is never emitted, so
+     Tailwind's base styles would fall back to the system stack. */
+  --default-font-family: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --default-mono-font-family: var(--font-source-code), ui-monospace, Menlo, monospace;
+
+  --radius-control: 2px;
+
+  /*
+    Type scale (DESIGN.md 1.3). A text-* class sets size, line height, weight and tracking. It
+    does not set the family or the case: pair text-caption with uppercase, text-h1 and text-h2
+    with font-display, and text-figure and text-figure-lg with font-mono.
+  */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--font-weight: 600;
+  --text-caption--letter-spacing: 0.06em;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.375rem;
+  --text-table: 0.875rem;
+  --text-table--line-height: 1.25rem;
+  --text-lead: 1.0625rem;
+  --text-lead--line-height: 1.625rem;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.75rem;
+  --text-h3--font-weight: 600;
+  --text-h2: 1.625rem;
+  --text-h2--line-height: 2rem;
+  --text-h2--font-weight: 600;
+  --text-h1: 2.125rem;
+  --text-h1--line-height: 2.5rem;
+  --text-h1--font-weight: 600;
+  --text-figure: 0.9375rem;
+  --text-figure--line-height: 1.375rem;
+  --text-figure--font-weight: 500;
+  --text-figure-lg: 1.75rem;
+  --text-figure-lg--line-height: 2rem;
+  --text-figure-lg--font-weight: 500;
+}
+
+@layer base {
+  body {
+    @apply bg-paper font-ui text-body text-ink antialiased;
+  }
+
+  /* One focus ring everywhere. The 2px gap shows the surface colour, so it stays visible even on
+     an accent button (DESIGN.md 1.4). */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Mono figures never shift width as digits change. */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}

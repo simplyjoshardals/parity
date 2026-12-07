@@ -102,7 +102,7 @@ All text pairs below were checked for contrast. The lowest text ratio in either 
 
 ### 1.2 Theme switching
 
-`<html data-theme="light|dark">`. The choice (`light`, `dark` or `system`) is stored in a cookie named `parity-theme`. The server reads the cookie and renders the right attribute. For `system`, a tiny inline script in `<head>` sets `data-theme` from `prefers-color-scheme` before first paint, so there is no flash. Dark mode is designed, not inverted (section 2).
+`<html data-theme="light|dark">`. The choice (`light`, `dark` or `system`) is stored in a cookie named `parity-theme`. The cookie is written by the theme control in the browser (`Path=/`, one year, `SameSite=Lax`; it holds no secret, so it is not `HttpOnly`). The server reads it and renders `data-theme` for `light` and `dark`. For `system`, or no cookie, the server cannot know the operating system's choice and renders no attribute; a small blocking script, the static file `public/theme-init.js` (no `async` or `defer`, so it runs before first paint), sets `data-theme` from `prefers-color-scheme`. A static file rather than an inline script keeps a strict Content-Security-Policy possible. `<html>` carries `suppressHydrationWarning`, and only `<html>`, because the script may change the attribute before React hydrates. While `system` is selected the theme control follows the operating system if it changes with the page open. Dark mode is designed, not inverted (section 2).
 
 ### 1.3 Typography
 
@@ -115,17 +115,19 @@ All text pairs below were checked for contrast. The lowest text ratio in either 
 All three contain the Naira sign (₦, U+20A6), but only in their **`latin-ext`** subset. Loading only `latin` silently replaces ₦ with a system font. The font loader must request both subsets:
 
 ```ts
-// app/fonts.ts
+// app/fonts.ts (shortened; the real file has all three families)
 import { Fraunces, Source_Sans_3, Source_Code_Pro } from "next/font/google";
 
-const subsets = ["latin", "latin-ext"]; // latin-ext is REQUIRED: that is where ₦ lives
-
-export const fraunces = Fraunces({ subsets, variable: "--font-fraunces", display: "swap" });
-export const sourceSans = Source_Sans_3({ subsets, variable: "--font-source-sans", display: "swap" });
-export const sourceCode = Source_Code_Pro({ subsets, variable: "--font-source-code", display: "swap" });
+export const fraunces = Fraunces({
+  subsets: ["latin", "latin-ext"], // latin-ext is REQUIRED: that is where ₦ lives
+  axes: ["opsz"],
+  variable: "--font-fraunces",
+  display: "swap",
+});
+// Source_Sans_3 and Source_Code_Pro: the same options without axes.
 ```
 
-(Option names and axes: confirm against the current Next.js font documentation when wiring this up.)
+`subsets` must be written out as a literal in every call. next/font reads its options at build time, and a shared constant or a shorthand key fails with "Unexpected key" (found in T0.9). All three families are variable fonts, so no weight is listed. Fraunces also loads its `opsz` (optical size) axis, which the browser applies automatically to larger text. The files are downloaded from Google Fonts during `next dev` and `next build` and then served from our own origin; the first run needs internet access.
 
 **Glyph test page (build this in slice S0).** A dev-only route rendering `₦1,234,567.89   (₦150.00)   −₦9,700.00` in all three families, with the browser's "Rendered Fonts" panel open, must show the intended family for ₦ in each. Also test a deliberately wrong `latin`-only loader once, so you see the failure you are preventing.
 
@@ -166,6 +168,13 @@ Tailwind v4 is configured in CSS (no `tailwind.config.js`). The dark variant is 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme inline {
+  /* Remove Tailwind's defaults, so a banned class (shadow, radius above 2px, stock colour) does not compile. */
+  --color-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --radius-*: initial;
+
   --color-paper: var(--paper);
   --color-sheet: var(--sheet);
   --color-sunk: var(--sunk);
@@ -185,12 +194,21 @@ Tailwind v4 is configured in CSS (no `tailwind.config.js`). The dark variant is 
   --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
   --font-ui: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-source-code), ui-monospace, Menlo, monospace;
+  /* Written out in full: with `inline`, var(--font-ui) is never emitted, so Tailwind's base styles would use the system stack. */
+  --default-font-family: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --default-mono-font-family: var(--font-source-code), ui-monospace, Menlo, monospace;
 
   --radius-control: 2px;
+
+  /* Type scale (section 1.3): --text-caption, --text-small, --text-body, --text-table, --text-lead,
+     --text-h3, --text-h2, --text-h1, --text-figure and --text-figure-lg, each with --line-height
+     and, where the table gives one, --font-weight (and --letter-spacing for caption). */
 }
 ```
 
-Known pitfall to check in the first slice: `@theme inline` bakes literal values, which breaks theme switching if a token refers to another token instead of a runtime variable. Here every token refers directly to a runtime variable, which is the supported pattern. Confirm against Tailwind's current docs.
+`app/globals.css` holds the complete block. A `text-*` class sets size, line height, weight and tracking only. It does not set the family or the case, so pair `text-caption` with `uppercase`, `text-h1` and `text-h2` with `font-display`, and `text-figure` and `text-figure-lg` with `font-mono`. The motion tokens of section 7 are plain variables on `:root`, not Tailwind theme entries.
+
+Known pitfall: `@theme inline` bakes literal values, which breaks theme switching if a token refers to another token instead of a runtime variable. Here every token refers directly to a runtime variable, which is the supported pattern. Checked in T0.9 against Tailwind 4.3.5: the compiled utilities read the runtime variables (`bg-paper` is `background-color: var(--paper)`), the `dark:` variant follows the attribute, and `shadow-md`, `rounded-xl` and `bg-blue-500` produce no CSS.
 
 ---
 
@@ -332,6 +350,7 @@ Base UI (headless, unstyled) provides behaviour and accessibility for dialog, po
 | **Button** | Primary (accent fill, accent-ink text), secondary (strong border, sheet fill), quiet (text and icon, underline on hover), destructive (secondary with ink, never a red fill). 40px high (44 on touch), label always present, optional leading Phosphor icon (bold). | default, hover, focus, active, disabled, loading (label stays, spinner replaced by a short trail drawing), success flash (no) |
 | **Input, Select, Textarea** | Sunk fill, 1px strong border, label above (always visible), helper text below, error text below with icon and `aria-describedby`. Select uses Base UI. | default, focus, filled, disabled, read-only, error |
 | **Checkbox, Switch** | Square 2px-radius check; switch used only for theme and compact density | unchecked, checked, indeterminate, disabled |
+| **Theme control** | A labelled group ("Theme") of three native radios drawn as one segmented control: Light (SunDim), Dark (MoonStars), System (Desktop). Icon plus visible label in each segment, 44px high, strong border, the checked segment on accent-soft fill with ink text, a fill-weight icon and a 2px accent bottom edge (every segment reserves that edge, transparent when unchecked, and the label weight never changes, so nothing shifts when the choice changes), the others sunk with muted text. Native radios give the arrow-key behaviour. Not a Switch: there are three choices. | light, dark, system, focus (one ring around the segment), keyboard |
 | **Slip (card)** | Sheet background, hairline border, 16px padding, optional caption header. Used for exception summary, evidence, ruler panels. No shadow. | default, hover (rule-strong border, only if clickable), selected |
 | **Index tabs** | Section 3.2 | default, hover, focus, current |
 | **Table** | Semantic `<table>` with `<caption>` (visually hidden), `<th scope>`, hairline row rules (no zebra), 44px rows, mono right-aligned figures, trail column on record-like tables, sticky header, sortable headers as buttons with `aria-sort`, row action on the whole row via a real link in the first cell | loading (ruled skeleton), empty, error, row hover (`--sunk`), row focus-within |
@@ -453,7 +472,7 @@ Plain, exact, dry and humane. Sentence case. No exclamation marks. Never "Oops".
 
 ## 9. Iconography: Phosphor
 
-Package: `@phosphor-icons/react` (six weights: thin, light, regular, bold, fill, duotone). Server Components import from the package's `ssr` entry and do not inherit `IconContext`, so a single `<Icon name weight size>` wrapper sets size and weight explicitly and is the only place icons are imported. Add `@phosphor-icons/react` to `optimizePackageImports`. Check whether your installed version exports `BankIcon`-style names or bare `Bank`.
+Package: `@phosphor-icons/react` (six weights: thin, light, regular, bold, fill, duotone). Server Components import from the package's `ssr` entry and do not inherit `IconContext`, so a single `<Icon name weight size>` wrapper sets size and weight explicitly and is the only place icons are imported. Add `@phosphor-icons/react` to `optimizePackageImports`. Version 2.1.10 exports each icon twice from the `ssr` entry: `BankIcon`, and a bare `Bank` that is marked deprecated. Always import the `...Icon` name. The concept map below uses the short names for readability. The `<Icon>` wrapper (`components/icons/Icon.tsx`) takes Parity's concept names (`theme-light`), not Phosphor's, and a lint rule rejects a Phosphor import anywhere else in `apps/web`. Add an icon by adding one line to the wrapper's registry.
 
 **Weight roles**
 
@@ -467,7 +486,7 @@ Package: `@phosphor-icons/react` (six weights: thin, light, regular, bold, fill,
 
 **Sizes:** 16 (inline), 20 (buttons, nav), 24 (headers), 48 and 96 (empty states). Icon-only controls exist only for close and copy and always carry an `aria-label`. Every other action has icon plus label.
 
-**Concept map** (names not individually verified; confirm on phosphoricons.com):
+**Concept map** (every name below was checked against the installed 2.1.10 `ssr` entry in T0.9, where each is imported as `<Name>Icon`):
 
 | Concept | Icon | Concept | Icon |
 | --- | --- | --- | --- |
@@ -481,6 +500,7 @@ Package: `@phosphor-icons/react` (six weights: thin, light, regular, bold, fill,
 | Stamp | Stamp | Offline | WifiSlash |
 | Search | MagnifyingGlass | Settlement balance | Scales |
 | Health | Pulse | Theme | SunDim, MoonStars |
+| System theme | Desktop | | |
 
 **Custom icons** (built with the package's `IconBase`, drawn on its 256-unit grid, supplied in regular, bold and duotone): the Parity mark and a settlement slip. The trail is data-driven SVG, not an icon.
 
@@ -542,9 +562,9 @@ Cheap tells to hunt down before every demo:
 | Item | When |
 | --- | --- |
 | ₦ renders correctly in all three families on your target browsers, with `latin-ext` loaded | Slice S0, glyph page |
-| Tailwind v4 `@theme inline` with attribute-switched variables behaves as specified | Slice S0 |
+| Tailwind v4 `@theme inline` with attribute-switched variables behaves as specified | Slice S0. Compiled output checked in T0.9; the visual switch in a browser is part of T0.9's manual check |
 | Base UI components used (dialog, popover, menu, select, tooltip) exist at the installed version with the needed props | Slice S1 |
-| Phosphor icon names in the concept map, and the export naming of the installed version | Slice S0 |
-| Fraunces axes and optical-size behaviour through the Next.js font loader | Slice S0 |
+| Phosphor icon names in the concept map, and the export naming of the installed version | Done in T0.9: all names exist as `...Icon` exports; the bare names are deprecated |
+| Fraunces axes and optical-size behaviour through the Next.js font loader | T0.9 confirmed the loader accepts `opsz` and builds the request URL. That the font arrives and the optical size shows is checked in the browser |
 | Trail derivation is fast enough for a page of 50 records | Slice S2 |
 | Reduced-motion handling in the login vignette and trail draw | Slice S13 |

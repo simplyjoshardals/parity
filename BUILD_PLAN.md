@@ -132,10 +132,11 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Keyset pagination over `source_record` through a repository. Temporary `ALLOW_UNAUTHENTICATED_DEV=true` bypass that logs a warning and is off by default.
   - Done when: Returns the 29 seeded records with money as strings. `inject()` test. A test proves it is refused when the flag is off.
   - Needs: T0.4, T0.6, T0.7
-- [ ] **T0.9. Next.js skeleton with tokens** (3h)
-  - Build: Next.js 16 app, Tailwind v4 with the DESIGN.md tokens and `@theme inline` mapping, fonts with `latin` and `latin-ext`, theme cookie and no-flash script, `<Icon>` wrapper over Phosphor.
+- [x] **T0.9. Next.js skeleton with tokens** (3h)
+  - Build: Next.js 16 app, Tailwind v4 with the DESIGN.md tokens and `@theme inline` mapping, fonts with `latin` and `latin-ext`, theme cookie and no-flash script, `<Icon>` wrapper over Phosphor. Done in ADR 0009.
   - Done when: Light and dark switch with no flash. Fonts load. One Phosphor icon renders through the wrapper.
   - Needs: T0.1
+  - Verified: unit and component tests, lint, typecheck and the dev server in the sandbox; the project owner checked the page in a browser in both themes at 360, 768 and 1280px, and reported the no-flash reload, the fonts and the icons as working. Not exercised: a production build with the real fonts (see ADR 0009).
 - [ ] **T0.10. Glyph page and Money component** (2h)
   - Build: Dev-only `/dev/glyphs` page and the `<Money>` component (BigInt, dimmed kobo, parentheses negatives, right-aligned, copy).
   - Done when: `₦1,234,567.89` renders in all three families. A deliberately `latin`-only build visibly fails. Money unit tests pass.
@@ -304,7 +305,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: `@hookform/resolvers` and Zod versions confirmed compatible. Errors read from problem `code`.
   - Needs: T1.1
 - [ ] **T1.6. App shell** (3h)
-  - Build: Index tabs filtered by role, account menu, theme toggle, receipt strip host.
+  - Build: Index tabs filtered by role, account menu, theme toggle (the control exists since T0.9; place it in the shell), receipt strip host.
   - Done when: A Viewer sees no mutating entry points. Admin tools are hidden for non-admins.
   - Needs: T1.3, T0.9
 - [ ] **T1.7. Error, 403, 404 and offline** (2.5h)

@@ -22,7 +22,7 @@ Hours are for one developer, combined backend and UI, **including tests**, and a
     - [ ] CI runs lint, type-check and unit tests on every push.
     - [ ] The `db-kit` test suite (84 checks) passes against the Prisma-built database, and `prisma migrate diff --exit-code` reports no difference in CI (it guards columns and indexes; the 84 checks guard CHECKs, triggers, policies and over-broad grants).
     - [ ] The glyph page renders `₦1,234,567.89` in Fraunces, Source Sans 3 and Source Code Pro with the intended family each time (with `latin-ext` loaded), and a deliberately `latin`-only build visibly fails.
-    - [ ] Light and dark tokens switch with no flash. `cookies()` and `headers()` behaviour confirmed in the installed Next version.
+    - [ ] Light and dark tokens switch with no flash. `cookies()` behaviour confirmed in the installed Next version (T0.9) and `headers()` behaviour confirmed (T0.11).
     - [ ] `Money` has unit tests: BigInt parsing, dimmed kobo, parentheses negatives, copy value.
   - **Risk:** medium. Prisma and custom SQL coexisting (DATA_MODEL.md section 8.2).
 
@@ -32,7 +32,7 @@ Hours are for one developer, combined backend and UI, **including tests**, and a
   - **Risk:** high. This is where the design is proven or changed. Do not start S4 or S8 until it passes.
 
 - [ ] **S1. Sign-in, session and shell** · 16 to 24h · depends on S0, S0b (Spike 3) · **RISKY**
-  - **Screens and states:** sign-in (invalid credentials, rate limited, deactivated, session-ended notice), shell with index tabs (role-filtered), theme toggle, offline strip, 403, 404, error pages, account page.
+  - **Screens and states:** sign-in (invalid credentials, rate limited, deactivated, session-ended notice), shell with index tabs (role-filtered), theme toggle (the control is built in T0.9 as `components/islands/ThemeToggle.tsx`; S1 places it in the shell), offline strip, 403, 404, error pages, account page.
   - **Backend:** Better Auth in Fastify, `GET /me` with `permissions`, authorization policy module, login rate limit, `POST /demo/session` behind `DEMO_MODE`.
   - **Acceptance:**
     - [ ] Sign in and out work. The session cookie is `HttpOnly`, `Secure` (behind TLS) and `SameSite=Lax`. No token in browser storage.

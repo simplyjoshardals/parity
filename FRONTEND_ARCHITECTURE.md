@@ -32,7 +32,7 @@ The frontend is a Next.js app that contains **no business rules and no database 
 
 | Item | Status | Detail |
 | --- | --- | --- |
-| Next.js current line | Verified | Next.js 16 is the current LTS line. nextjs.org lists 16.4 (published 2026-10-06). A third-party tracker reports 16.4.6 in Nov 2026 |
+| Next.js current line | Verified | Next.js 16 is the current LTS line. nextjs.org lists 16.4 (published 2026-10-06). A third-party tracker reports 16.4.6 in Nov 2026. T0.9 pins 16.4.6; 16.5.0 (2 Dec 2026) was too new for the supply-chain release-age guard (ADR 0001) |
 | Next.js Node minimum | Partial | The installation docs list Node 20.9 as the minimum. We run Node 24 regardless |
 | TanStack Query with the App Router | Verified | Next's own guide: prefetch in a Server Component, dehydrate into `HydrationBoundary`, create a new `QueryClient` per server render and reuse one in the browser. The TanStack docs warn **against using Server Actions as a `queryFn`**, because client-invoked actions run serially |
 | Tailwind v4 | Verified | Configuration lives in CSS (`@theme`), no `tailwind.config.js`. Attribute-driven dark mode uses `@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *))`. Pitfall noted in DESIGN.md 1.5 |
@@ -43,7 +43,7 @@ The frontend is a Next.js app that contains **no business rules and no database 
 | Next.js `proxy` (formerly `middleware`) file name and behaviour in 16 | **Unverified** | Used only for UX redirects. Confirm the current file convention before writing it |
 | Rewrites with large multipart uploads in dev | **Unverified** | Next's rewrite proxy may cap request body size. Test a large CSV through it in slice S3, and use Caddy in dev as well if it does |
 | Strict CSP with Next's inline bootstrap scripts | **Unverified** | Needs a nonce strategy. Settle in slice S1 |
-| `cookies()` and `headers()` being async in the installed version | Partial | Async since Next 15; confirm in 16 |
+| `cookies()` and `headers()` being async in the installed version | Partial | `await cookies()` verified in 16.4.6 (T0.9: the root layout and the page build, and the cookie value reaches `<html>`). `headers()` is the same API and is confirmed when the T0.11 server client first uses it |
 
 ---
 
@@ -181,8 +181,8 @@ No Redux, Zustand or context stores. If a selection must persist across pages (f
 
 ## 8. Theming and fonts
 
-- The root layout reads the `parity-theme` cookie and sets `data-theme` on `<html>`. For `system`, a tiny blocking script sets the attribute from `prefers-color-scheme` before first paint. Serve it as a static file so it fits a strict CSP (nonce strategy is an open item, section 2).
-- Fonts are loaded in one `fonts.ts` with `subsets: ["latin", "latin-ext"]`. A dev-only glyph page (`/dev/glyphs`) prints `₦1,234,567.89` in all three families, and the first slice must pass it.
+- The root layout reads the `parity-theme` cookie (`lib/theme/server.ts`) and sets `data-theme` on `<html>` for `light` and `dark`. For `system`, or no cookie, it sets nothing and a blocking script, the static file `public/theme-init.js`, sets the attribute from `prefers-color-scheme` before first paint. A static file fits a strict CSP (nonce strategy is an open item, section 2). `<html>` carries `suppressHydrationWarning` because of that script, and nothing else does. Reading the cookie in the root layout makes every route dynamic, which this app accepts because its pages forward the session cookie anyway. The pure rules (cookie name, parsing) live in `lib/theme/theme.ts`; the script cannot import them, so a test runs the real script file against them.
+- Fonts are loaded in one `fonts.ts` with `subsets: ["latin", "latin-ext"]` written out in each call (next/font rejects a shared constant). A dev-only glyph page (`/dev/glyphs`) prints `₦1,234,567.89` in all three families, and the first slice must pass it.
 - Tokens and the Tailwind mapping are exactly those in DESIGN.md.
 
 ---
@@ -205,18 +205,23 @@ apps/web/
       admin/                     users, accounts, rules, simulator
     (dev)/dev/                   glyphs, states, gallery  (blocked in production)
     error.tsx  not-found.tsx  global-error.tsx  forbidden.tsx
-    fonts.ts  globals.css
+    fonts.ts  globals.css  layout.tsx
   components/
     ui/                          Button, Input, Select, Sheet, Tabs nav, Table, Slip, StatusMark, Skeleton, EmptyState, ErrorState, Receipt
     domain/                      Money, Trail, Ruler, Stamp, Reference, Timeline, EvidenceList, ConsequenceSheet, ReasonField
-    islands/                     HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
+    islands/                     ThemeToggle, HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
     icons/                       Icon.tsx (the only importer of Phosphor), custom icons
   lib/
     api/                         create-api, server, browser, errors, mock
     format/                      money, date (WAT), reference
+    theme/                       theme (pure rules), server (cookie read)
     hooks/                       useHotkeys, useOnline, useIdempotencyKey
+  public/theme-init.js           the no-flash script, served as a static file
+  test/                          Vitest files (run from the repo root); imports are relative, there is no @/ alias
   middleware or proxy file       UX redirects only (name to confirm)
 ```
+
+`apps/web/tsconfig.json` overrides the base for Next: `moduleResolution: bundler`, DOM libs, `jsx: react-jsx`, the `next` plugin, and `types: ["node"]` (ADR 0001 point 4 allows it for packages that need Node, and Next's server code reads `process.env`). The `typecheck` script runs `next typegen` first, which generates the git-ignored `next-env.d.ts`.
 
 **Rules.** `apps/web` imports only `packages/contracts` (never `db`, `application` or `domain`). Client components stay small and at the leaves. Anything that decides business rules stays in the API. Enforce with lint boundary rules.
 
@@ -286,6 +291,6 @@ This replaces Storybook and MSW (two heavy dependencies) with a small in-repo me
 | Next.js `proxy` versus `middleware` file convention in 16 | Slice S1 |
 | CSP and nonce strategy | Slice S1 |
 | Large-file uploads through the dev rewrite | Slice S3 |
-| `cookies()` and `headers()` async behaviour in the installed version | Slice S0 |
+| `headers()` async behaviour in the installed version (`cookies()` is verified) | T0.11 |
 | Base UI components and props needed (dialog, popover, menu, select, tooltip) at the installed version | Slice S1 |
 | Trail derivation latency at 100k records | Slice S2 |

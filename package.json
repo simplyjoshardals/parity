@@ -23,6 +23,8 @@
     "@eslint/js": "catalog:",
     "eslint": "catalog:",
     "eslint-config-prettier": "catalog:",
+    "eslint-plugin-react-hooks": "catalog:",
+    "jsdom": "catalog:",
     "prettier": "catalog:",
     "typescript-eslint": "catalog:",
     "vitest": "catalog:"

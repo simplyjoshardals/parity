@@ -25,6 +25,7 @@ async function boundaryViolations(file: string, code: string): Promise<string[]>
 }
 
 const WEB = "apps/web/src/example.ts";
+const WEB_ICON = "apps/web/components/icons/Icon.tsx";
 const DOMAIN = "packages/domain/src/example.ts";
 const DB = "packages/db/src/example.ts";
 const API = "apps/api/src/example.ts";
@@ -81,6 +82,26 @@ describe("apps/web may import only @parity/contracts (rule 5)", () => {
       ...Object.keys(pkg.optionalDependencies ?? {}),
     ].filter((name) => name.startsWith("@parity/"));
     expect(declared.every((name) => name === "@parity/contracts")).toBe(true);
+  });
+});
+
+describe("apps/web imports Phosphor only in components/icons/Icon.tsx (DESIGN.md section 9)", () => {
+  it.each([
+    ["the package", 'import { Bank } from "@phosphor-icons/react";'],
+    ["the ssr entry", 'import { Bank } from "@phosphor-icons/react/ssr";'],
+    ["a dynamic import", 'const m = await import("@phosphor-icons/react");'],
+  ])("rejects %s anywhere else in the web app", async (_label, code) => {
+    expect(await boundaryViolations(WEB, code)).not.toEqual([]);
+  });
+
+  it("allows the wrapper to import it", async () => {
+    expect(
+      await boundaryViolations(WEB_ICON, 'import { Bank } from "@phosphor-icons/react/ssr";'),
+    ).toEqual([]);
+  });
+
+  it("still applies the contracts-only rule inside the wrapper", async () => {
+    expect(await boundaryViolations(WEB_ICON, 'import { x } from "@parity/db";')).not.toEqual([]);
   });
 });
 

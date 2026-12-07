@@ -206,3 +206,22 @@ pnpm db:suite --tests-only
   both. `packages/db/test/ci-workflow.test.ts` fails if a pin becomes a tag or a step goes missing.
 - When the `database` job fails, its last step prints the database log.
 - Why Compose and not a `services:` container, and what CI does not cover yet: `docs/adr/0005-ci-pipeline.md`.
+
+## Web (Next.js, T0.9)
+
+```
+pnpm --filter @parity/web dev     # http://localhost:3000
+pnpm --filter @parity/web build   # production build
+pnpm --filter @parity/web start   # serve the build
+```
+
+- The first `dev` or `build` downloads Fraunces, Source Sans 3 and Source Code Pro from Google Fonts
+  and serves them from our own origin afterwards, so it needs internet access. Offline, `dev` falls
+  back to system fonts with a warning, and `build` fails.
+- `pnpm -r typecheck` runs `next typegen` in the web app first. That generates `next-env.d.ts`, which
+  is git-ignored, so a fresh clone has none until it runs.
+- The page at `/` is a placeholder that shows the tokens, the three typefaces, one icon and the theme
+  control. T0.12 and S1 replace it.
+- Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
+- Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
+  building: `docs/adr/0009-nextjs-skeleton.md`.
