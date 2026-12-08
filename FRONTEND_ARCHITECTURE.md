@@ -203,19 +203,20 @@ apps/web/
       events/  audit/  account/
       ops/                       Admin
       admin/                     users, accounts, rules, simulator
-    (dev)/dev/                   glyphs, states, gallery  (blocked in production)
+    (dev)/dev/                   glyphs, states, gallery  (404 in production: layout.tsx + lib/dev.ts)
     error.tsx  not-found.tsx  global-error.tsx  forbidden.tsx
     fonts.ts  globals.css  layout.tsx
   components/
     ui/                          Button, Input, Select, Sheet, Tabs nav, Table, Slip, StatusMark, Skeleton, EmptyState, ErrorState, Receipt
     domain/                      Money, Trail, Ruler, Stamp, Reference, Timeline, EvidenceList, ConsequenceSheet, ReasonField
-    islands/                     ThemeToggle, HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
+    islands/                     ThemeToggle, MoneyCopy, HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
     icons/                       Icon.tsx (the only importer of Phosphor), custom icons
   lib/
     api/                         create-api, server, browser, errors, mock
     format/                      money, date (WAT), reference
     theme/                       theme (pure rules), server (cookie read)
     hooks/                       useHotkeys, useOnline, useIdempotencyKey
+    dev.ts                       devRoutesEnabled, the production guard for (dev) routes
   public/theme-init.js           the no-flash script, served as a static file
   test/                          Vitest files (run from the repo root); imports are relative, there is no @/ alias
   middleware or proxy file       UX redirects only (name to confirm)

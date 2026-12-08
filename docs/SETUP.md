@@ -222,6 +222,8 @@ pnpm --filter @parity/web start   # serve the build
   is git-ignored, so a fresh clone has none until it runs.
 - The page at `/` is a placeholder that shows the tokens, the three typefaces, one icon and the theme
   control. T0.12 and S1 replace it.
+- `/dev/glyphs` (the glyph test and the Money samples) is served by `pnpm dev` only. `start` runs a
+  production build, so it answers 404 there.
 - Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
 - Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
   building: `docs/adr/0009-nextjs-skeleton.md`.

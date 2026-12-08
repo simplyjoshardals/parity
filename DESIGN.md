@@ -112,14 +112,14 @@ All text pairs below were checked for contrast. The lowest text ratio in either 
 | UI | **Source Sans 3** | All interface text |
 | Mono | **Source Code Pro** | Money, references, ids, timestamps in tables, code and payload views |
 
-All three contain the Naira sign (₦, U+20A6), but only in their **`latin-ext`** subset. Loading only `latin` silently replaces ₦ with a system font. The font loader must request both subsets:
+All three contain the Naira sign (₦, U+20A6), but only in their **`latin-ext`** subset. next/font keeps every subset's file and lets the browser fetch the one it needs, so loading only `latin` does not remove ₦. It leaves latin-ext out of the preload, so the ₦ arrives late and can flash in a fallback font. The font loader must request both subsets so ₦ is preloaded:
 
 ```ts
 // app/fonts.ts (shortened; the real file has all three families)
 import { Fraunces, Source_Sans_3, Source_Code_Pro } from "next/font/google";
 
 export const fraunces = Fraunces({
-  subsets: ["latin", "latin-ext"], // latin-ext is REQUIRED: that is where ₦ lives
+  subsets: ["latin", "latin-ext"], // latin-ext is preloaded this way: that is where ₦ lives
   axes: ["opsz"],
   variable: "--font-fraunces",
   display: "swap",
@@ -129,7 +129,7 @@ export const fraunces = Fraunces({
 
 `subsets` must be written out as a literal in every call. next/font reads its options at build time, and a shared constant or a shorthand key fails with "Unexpected key" (found in T0.9). All three families are variable fonts, so no weight is listed. Fraunces also loads its `opsz` (optical size) axis, which the browser applies automatically to larger text. The files are downloaded from Google Fonts during `next dev` and `next build` and then served from our own origin; the first run needs internet access.
 
-**Glyph test page (build this in slice S0).** A dev-only route rendering `₦1,234,567.89   (₦150.00)   −₦9,700.00` in all three families, with the browser's "Rendered Fonts" panel open, must show the intended family for ₦ in each. Also test a deliberately wrong `latin`-only loader once, so you see the failure you are preventing.
+**Glyph test page (build this in slice S0).** A dev-only route rendering `₦1,234,567.89   (₦150.00)   −₦9,700.00` in all three families, with the browser's "Rendered Fonts" panel open, must show the intended family for ₦ in each. A latin-only loader is not a visible failure with next/font (see above), so `test/fonts.test.ts` fails if any font call loses `latin-ext` instead. The third string is raw font-coverage text (a true minus, U+2212), not `Money` output: `Money` never prints a minus. The page is `/dev/glyphs`, served by `pnpm dev` only; a production build, including `pnpm start`, answers 404.
 
 **Scale**
 
@@ -279,7 +279,7 @@ Amounts arrive from the API as `{ minor: "970000", currency: "NGN" }`, where `mi
 - **An amount that cannot be shown** (not whole digits, outside signed 64-bit, a malformed currency) renders a visible "invalid amount" mark. It never shows a guessed figure.
 - **Totals and differences** sit above a double rule.
 - Other currencies: show the ISO code before the number (`USD 12.00`).
-- Click copies the formatted value. The element's `title` shows the integer kobo. A receipt strip confirms.
+- Copy is opt-in (`copyable`), so a table of figures is not full of tab stops. A copyable figure is a button, and a click or Enter copies exactly the displayed text. The element's `title` shows the integer kobo. Until the receipt strip exists (S1), a small "Copied" or "Copy failed" label appears beside the figure for 1.5s and is announced through `role="status"`; the strip replaces it. A missing or refused clipboard shows "Copy failed". Screen readers get one sentence ("minus ₦150.00"), not the drawn pieces.
 
 ### 4.2 Dates and times
 

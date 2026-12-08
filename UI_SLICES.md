@@ -21,7 +21,7 @@ Hours are for one developer, combined backend and UI, **including tests**, and a
     - [ ] `docker compose up` starts every service and a health check passes.
     - [ ] CI runs lint, type-check and unit tests on every push.
     - [ ] The `db-kit` test suite (84 checks) passes against the Prisma-built database, and `prisma migrate diff --exit-code` reports no difference in CI (it guards columns and indexes; the 84 checks guard CHECKs, triggers, policies and over-broad grants).
-    - [ ] The glyph page renders `₦1,234,567.89` in Fraunces, Source Sans 3 and Source Code Pro with the intended family each time (with `latin-ext` loaded), and a deliberately `latin`-only build visibly fails.
+    - [ ] The glyph page renders `₦1,234,567.89` in Fraunces, Source Sans 3 and Source Code Pro with the intended family each time (with `latin-ext` loaded), and a test fails if any font call loses `latin-ext` (so ₦ stays in the preload).
     - [ ] Light and dark tokens switch with no flash. `cookies()` behaviour confirmed in the installed Next version (T0.9) and `headers()` behaviour confirmed (T0.11).
     - [ ] `Money` has unit tests: BigInt parsing, dimmed kobo, parentheses negatives, copy value.
   - **Risk:** medium. Prisma and custom SQL coexisting (DATA_MODEL.md section 8.2).
