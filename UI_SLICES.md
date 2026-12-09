@@ -14,13 +14,13 @@ Hours are for one developer, combined backend and UI, **including tests**, and a
 
 ## Slices
 
-- [ ] **S0. Foundations** · 24 to 36h · depends on nothing
+- [x] **S0. Foundations** · 24 to 36h · depends on nothing
   - **Delivers:** monorepo scaffold, Docker Compose (Postgres, API, worker, web, proxy), CI (lint, type-check, tests), Prisma 7 with the `db-kit` SQL as migrations, design tokens, fonts, the `<Icon>` wrapper, base components (Button, Input, Slip, Money, Trail, Reference, Skeleton), the dev-only glyph, states and gallery pages, mock-mode skeleton (`API_MODE=mock`).
   - **Backend:** scaffold only. Migrations 0001 to 0013 applied through Prisma with the custom SQL parts.
   - **Acceptance:**
-    - [ ] `docker compose up` starts every service and a health check passes.
-    - [ ] CI runs lint, type-check and unit tests on every push.
-    - [ ] The `db-kit` test suite (84 checks) passes against the Prisma-built database, and `prisma migrate diff --exit-code` reports no difference in CI (it guards columns and indexes; the 84 checks guard CHECKs, triggers, policies and over-broad grants).
+    - [x] `docker compose up` starts every service and a health check passes.
+    - [x] CI runs lint, type-check and unit tests on every push.
+    - [x] The `db-kit` test suite (84 checks) passes against the Prisma-built database, and `prisma migrate diff --exit-code` reports no difference in CI (it guards columns and indexes; the 84 checks guard CHECKs, triggers, policies and over-broad grants).
     - [x] The glyph page renders `₦1,234,567.89` in Fraunces, Source Sans 3 and Source Code Pro with the intended family each time (with `latin-ext` loaded), and a test fails if any font call loses `latin-ext` (so ₦ stays in the preload).
     - [x] Light and dark tokens switch with no flash. `cookies()` behaviour confirmed in the installed Next version (T0.9) and `headers()` behaviour confirmed (T0.11).
     - [x] `Money` has unit tests: BigInt parsing, dimmed kobo, parentheses negatives, copy value.

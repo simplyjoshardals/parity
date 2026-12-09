@@ -275,7 +275,7 @@ Amounts arrive from the API as `{ minor: "970000", currency: "NGN" }`, where `mi
 - Thousands separated by commas. Always two decimals. (NGN only in the MVP: the contract carries no currency exponent, so every currency gets two.)
 - **Negatives** are written in parentheses with the symbol inside: `(₦150.00)`, never with a minus sign. What is shown is what is copied.
 - **Differences** are signed: negative as `(₦150.00)` in danger colour, positive as `+₦150.00` in danger colour. A zero difference shows `₦0.00` in muted ink, never in danger. A negative plain amount (not a difference) keeps the parentheses but stays in ink: danger is only for money that disagrees.
-- **Alignment:** the closing parenthesis hangs, and a figure without one reserves an invisible one, so the decimal points line up down a column.
+- **Alignment:** the closing parenthesis hangs, and a figure without one reserves an invisible one, so the decimal points line up down a column. The header of a money column reserves the same width, so it ends where the decimals end.
 - **An amount that cannot be shown** (not whole digits, outside signed 64-bit, a malformed currency) renders a visible "invalid amount" mark. It never shows a guessed figure.
 - **Totals and differences** sit above a double rule.
 - Other currencies: show the ISO code before the number (`USD 12.00`).
@@ -342,6 +342,22 @@ A status mark is an icon (Phosphor, fill weight) plus a text label, in a 2px-rad
 | Event | received, processed, awaiting dependency, failed, ignored |
 | Job | per pg-boss state names (confirm in Spike 2) |
 
+### 4.8 Record kinds
+
+A record's kind is shown in words, naming the source it came from. Used by the records table and cards now, and by the evidence list later.
+
+| Kind | Shown as |
+| --- | --- |
+| `internal_payment` | Internal payment |
+| `internal_refund` | Internal refund |
+| `provider_payment` | Provider payment |
+| `provider_refund` | Provider refund |
+| `provider_settlement` | Settlement |
+| `bank_credit` | Bank credit |
+| `bank_debit` | Bank debit |
+
+The external id sits under the reference only when it differs from it. A voided record keeps its row: the amounts and reference are struck through and the word "Voided" (with the Prohibit icon) sits under the kind, so colour and strike-through are never the only signal. Until the trail exists (T2.x), the table has no trail column and the cards have no trail line.
+
 ---
 
 ## 5. Components
@@ -356,7 +372,7 @@ Base UI (headless, unstyled) provides behaviour and accessibility for dialog, po
 | **Theme control** | A labelled group ("Theme") of three native radios drawn as one segmented control: Light (SunDim), Dark (MoonStars), System (Desktop). Icon plus visible label in each segment, 44px high, strong border, the checked segment on accent-soft fill with ink text, a fill-weight icon and a 2px accent bottom edge (every segment reserves that edge, transparent when unchecked, and the label weight never changes, so nothing shifts when the choice changes), the others sunk with muted text. Native radios give the arrow-key behaviour. Not a Switch: there are three choices. | light, dark, system, focus (one ring around the segment), keyboard |
 | **Slip (card)** | Sheet background, hairline border, 16px padding, optional caption header. Used for exception summary, evidence, ruler panels. No shadow. | default, hover (rule-strong border, only if clickable), selected |
 | **Index tabs** | Section 3.2 | default, hover, focus, current |
-| **Table** | Semantic `<table>` with `<caption>` (visually hidden), `<th scope>`, hairline row rules (no zebra), 44px rows, mono right-aligned figures, trail column on record-like tables, sticky header, sortable headers as buttons with `aria-sort`, row action on the whole row via a real link in the first cell | loading (ruled skeleton), empty, error, row hover (`--sunk`), row focus-within |
+| **Table** | Semantic `<table>` with fixed column widths (shared with its skeleton, so nothing moves when rows arrive), `<caption>` (visually hidden), `<th scope>`, hairline row rules (no zebra), 44px rows, mono right-aligned figures, trail column on record-like tables, sticky header, sortable headers as buttons with `aria-sort`, row action on the whole row via a real link in the first cell | loading (ruled skeleton), empty, error, row hover (`--sunk`), row focus-within |
 | **Pagination** | Keyset: "Newer" and "Older" buttons plus a count line. No page numbers (the data is keyset-paged). | first page, middle, last, loading |
 | **Filter bar** | Search field, filter chips as removable text-and-x pairs, a "Clear all" link. State lives in the URL. | none, some, many, narrow (collapses to sheet) |
 | **Sheet (dialog)** | Replaces modals. Fade and 4px rise, strong border, backdrop, focus trapped by Base UI, Escape closes, first focus on the first field or the cancel button for destructive sheets. | closed, open, submitting, error, success |
@@ -465,6 +481,9 @@ Plain, exact, dry and humane. Sentence case. No exclamation marks. Never "Oops".
 | Unreconcile confirm | "This will reverse MTH-0012, free 2 records and reopen EXC-0007." |
 | Resolve, note required | "Say what you found. It becomes part of the record." |
 | Generic error | "Something went wrong on our side." / "Nothing was changed. Reference c-91ab. Try again." |
+| Records, the API did not answer | "Records could not be loaded." / "The service did not answer. Nothing was changed." |
+| Records, not signed in | "You need to sign in to see records." / "Nothing was changed." (no Try again: it cannot help) |
+| Records, list cut at the page size | "Showing the newest 50 records. Older records are not listed here yet." |
 | Offline | "You are offline. What you see may be out of date." |
 | Permission, viewer | "You can view this. Changing it needs the Analyst role." |
 | Deactivated | "This account has been turned off. Ask an administrator." |
@@ -503,7 +522,8 @@ Package: `@phosphor-icons/react` (six weights: thin, light, regular, bold, fill,
 | Stamp | Stamp | Offline | WifiSlash |
 | Search | MagnifyingGlass | Settlement balance | Scales |
 | Health | Pulse | Theme | SunDim, MoonStars |
-| System theme | Desktop | | |
+| System theme | Desktop | Error | WarningCircle |
+| Locked (sign-in or role needed) | LockKey | | |
 
 **Custom icons** (built with the package's `IconBase`, drawn on its 256-unit grid, supplied in regular, bold and duotone): the Parity mark and a settlement slip. The trail is data-driven SVG, not an icon.
 

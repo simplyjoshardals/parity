@@ -101,7 +101,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 **Slice estimate.** 35.5 hours across 15 tasks.
 
 - [x] **T0.1. Monorepo scaffold** (2h)
-  - Build: pnpm workspaces (`apps/web`, `apps/api`, `apps/worker`, `packages/*`), TypeScript strict, ESM everywhere, ESLint with boundary rules (tested in `tools/lint`), Prettier.
+  - Build: pnpm workspaces (`apps/web`, `apps/api`, `apps/worker`, `packages/*`), TypeScript strict, ESM everywhere, ESLint with boundary rules (tested in `tools/lint`), Prettier. Done in ADR 0001.
   - Done when: `pnpm -r typecheck` passes. Lint fails if `apps/web` imports `db`, `application` or `domain`.
   - Needs: -
 - [x] **T0.2. Postgres in Compose with roles** (2h)
@@ -109,7 +109,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: `docker compose up db` is healthy and `recon_owner`, `recon_api`, `recon_worker`, `recon_readonly` exist.
   - Needs: T0.1
 - [x] **T0.3. Prisma 7 setup** (3h) **RISKY** **NEW**
-  - Build: Install Prisma 7 explicitly (not the default tag), `prisma.config.ts`, `@prisma/adapter-pg`, explicit client output path, `DATABASE_URL` (as `recon_api_login`) and `MIGRATION_DATABASE_URL` for the owner role (`recon_owner_login`, then `SET ROLE recon_owner`).
+  - Build: Install Prisma 7 explicitly (not the default tag), `prisma.config.ts`, `@prisma/adapter-pg`, explicit client output path, `DATABASE_URL` (as `recon_api_login`) and `MIGRATION_DATABASE_URL` for the owner role (`recon_owner_login`, then `SET ROLE recon_owner`). Done in ADR 0003.
   - Done when: `prisma validate` and `prisma generate` succeed and a script (`pnpm db:check`) connects as `recon_api_login` (a member of `recon_api`).
   - Needs: T0.2
 - [x] **T0.4. Apply the db-kit SQL through Prisma migrations** (3h) **RISKY** **NEW**
@@ -129,26 +129,23 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: The API and web both import the same schema. A test rejects a float amount.
   - Needs: T0.1
 - [x] **T0.8. `GET /records` (minimal, dev-only unauthenticated)** (3h) **NEW**
-  - Build: Keyset pagination over `source_record` through a repository. Temporary `ALLOW_UNAUTHENTICATED_DEV=true` bypass that logs a warning and is off by default.
+  - Build: Keyset pagination over `source_record` through a repository. Temporary `ALLOW_UNAUTHENTICATED_DEV=true` bypass that logs a warning and is off by default. Done in ADR 0008.
   - Done when: Returns the 29 seeded records with money as strings. `inject()` test. A test proves it is refused when the flag is off.
   - Needs: T0.4, T0.6, T0.7
 - [x] **T0.9. Next.js skeleton with tokens** (3h)
   - Build: Next.js 16 app, Tailwind v4 with the DESIGN.md tokens and `@theme inline` mapping, fonts with `latin` and `latin-ext`, theme cookie and no-flash script, `<Icon>` wrapper over Phosphor. Done in ADR 0009.
   - Done when: Light and dark switch with no flash. Fonts load. One Phosphor icon renders through the wrapper.
   - Needs: T0.1
-  - Verified: unit and component tests, lint, typecheck and the dev server in the sandbox; the project owner checked the page in a browser in both themes at 360, 768 and 1280px, and reported the no-flash reload, the fonts and the icons as working. Not exercised: a production build with the real fonts (see ADR 0009).
 - [x] **T0.10. Glyph page and Money component** (2h)
   - Build: Dev-only `/dev/glyphs` page and the `<Money>` component (BigInt, dimmed kobo, parentheses negatives, right-aligned, copy). Done in ADR 0010.
   - Done when: `₦1,234,567.89` renders in all three families. Each ₦ is drawn by its own family (Rendered Fonts), and a test fails if any font call loses `latin-ext`. Money unit tests pass.
   - Needs: T0.9
-  - Verified: unit and component tests, lint, typecheck and the dev server in the sandbox; the project owner checked in a browser that Rendered Fonts names the right family for the ₦ in all three, the glyph page at 360 and 1280px in both themes, `/dev/glyphs` answering 404 under `build` and `start`, a copy on desktop, and "Copy failed" on a phone over plain `http`. Not exercised: a successful copy over HTTPS on a real device, and a screen reader (see ADR 0010).
 - [x] **T0.11. Typed API client with two fetchers** (2h) **NEW**
-  - Build: `createApi`, `serverApi` (forwards cookie and correlation id from `next/headers`), `browserApi`, `ApiError` mapping from problem+json, dev-only response validation.
+  - Build: `createApi`, `serverApi` (forwards cookie and correlation id from `next/headers`), `browserApi`, `ApiError` mapping from problem+json, dev-only response validation. Done in ADR 0011.
   - Done when: Unit tests for error mapping. `cookies()` and `headers()` async behaviour confirmed in the installed Next version.
   - Needs: T0.7, T0.9
-  - Verified: unit tests, lint and web typecheck in the sandbox, plus a temporary page against the real Fastify app with an in-memory repository (ADR 0011); the project owner applied the change and reported that the run steps worked as expected. Not exercised: a page reading from Postgres (T0.12), or `browserApi` in a real browser (needs T0.13).
-- [ ] **T0.12. Records page (plain table)** (2h)
-  - Build: A Server Component fetches `GET /records` through the API and renders a semantic table with `<Money>`.
+- [x] **T0.12. Records page (plain table)** (2h)
+  - Build: A Server Component fetches `GET /records` through the API and renders a semantic table with `<Money>`. Done in ADR 0012.
   - Done when: Shows the 29 seeded records through the real stack.
   - Needs: T0.8, T0.10, T0.11
 - [ ] **T0.13. Caddy single origin** (2h) **NEW**

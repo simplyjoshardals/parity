@@ -214,12 +214,13 @@ apps/web/
     fonts.ts  globals.css  layout.tsx
   components/
     ui/                          Button, Input, Select, Sheet, Tabs nav, Table, Slip, StatusMark, Skeleton, EmptyState, ErrorState, Receipt
-    domain/                      Money, Trail, Ruler, Stamp, Reference, Timeline, EvidenceList, ConsequenceSheet, ReasonField
+    domain/                      Money, DateTime, RecordsFrame, RecordsTable, RecordsSkeleton, RecordsView, Trail, Ruler, Stamp, Reference, Timeline, EvidenceList, ConsequenceSheet, ReasonField
     islands/                     ThemeToggle, MoneyCopy, HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
     icons/                       Icon.tsx (the only importer of Phosphor), custom icons
   lib/
     api/                         create-api, fetcher, errors, server, browser (mock: T0.14)
-    format/                      money, date (WAT), reference
+    format/                      money, date (WAT), record-kind, reference
+    records/                     load (RecordsLoad), failure-copy, fixtures (ADR 0012)
     theme/                       theme (pure rules), server (cookie read)
     hooks/                       useHotkeys, useOnline, useIdempotencyKey
     dev.ts                       devRoutesEnabled, the production guard for (dev) routes
@@ -243,7 +244,7 @@ Single origin (ARCHITECTURE.md 3.4): a reverse proxy in Compose and production, 
 - `ApiError` carries `kind` and `code` (section 4.1). A single mapper turns them into UI: field errors, a conflict banner, a consequence-sheet message, a receipt strip, or an error state.
 - Route segments get `error.tsx`. The root gets `global-error.tsx`. Panels catch their own errors.
 - Every error state shows the correlation id and says what is safe (DESIGN.md section 8).
-- A Server Component catches `ApiError` itself: a production build does not pass its fields on to `error.tsx`.
+- A Server Component catches `ApiError` itself: a production build does not pass its fields on to `error.tsx`. The records page turns a failure into plain data (`RecordsLoad`) and a view draws it (ADR 0012); other screens follow that shape.
 - Network failure becomes the offline strip and disabled mutations, not an error page.
 
 ---
@@ -266,6 +267,8 @@ Slices are built against the contract before the backend exists:
 - `lib/api` exposes the same typed methods. A **mock implementation** reads fixtures derived from `seed_dev.sql` and the simulator dataset. It is selected by `API_MODE=mock`.
 - A query parameter `?scenario=` switches mock behaviour in development: `ok`, `empty`, `error`, `slow`, `conflict`, `offline`, `forbidden`. The dev-only `/dev/states` route lists every screen and scenario so the hard-to-reach states (conflict, partial failure) can be seen and tested without staging them.
 - Swapping in the real backend changes one environment variable, not any component.
+
+Until mock mode exists, `/dev/states` (T0.12) draws the records screen in each state from fixtures: loading, success, partial, empty, and each kind of error and permission failure.
 
 This replaces Storybook and MSW (two heavy dependencies) with a small in-repo mechanism.
 

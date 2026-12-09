@@ -1,6 +1,14 @@
 // The only file that imports Phosphor (DESIGN.md section 9; ESLint enforces it). It uses the
 // `ssr` entry, which has no React context, so size and weight are always passed explicitly.
-import { DesktopIcon, MoonStarsIcon, SunDimIcon } from "@phosphor-icons/react/ssr";
+import {
+  DesktopIcon,
+  LockKeyIcon,
+  MoonStarsIcon,
+  ProhibitIcon,
+  ReceiptIcon,
+  SunDimIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react/ssr";
 
 type PhosphorIcon = typeof SunDimIcon;
 
@@ -10,6 +18,10 @@ const registry = {
   "theme-light": SunDimIcon,
   "theme-dark": MoonStarsIcon,
   "theme-system": DesktopIcon,
+  records: ReceiptIcon,
+  void: ProhibitIcon,
+  error: WarningCircleIcon,
+  locked: LockKeyIcon,
 } as const satisfies Record<string, PhosphorIcon>;
 
 export type IconName = keyof typeof registry;

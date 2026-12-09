@@ -40,6 +40,7 @@ used `(₦150.00)`. It had to pick one before code existed.
 8. **`<Money>` is a Server Component.** A plain `<span>` with no JavaScript. Only `copyable` pulls in
    the small `MoneyCopy` client island, so a table of figures does not get a tab stop per row. T0.12
    decides where copy is on.
+   Settled in T0.12 (ADR 0012): the records table and cards do not use `copyable`.
 9. **Screen readers get one sentence.** The drawn pieces are `aria-hidden`, and a visually hidden
    `spoken` text is read instead ("minus ₦150.00"). A copyable figure is a button named "Copy minus
    ₦150.00".
@@ -103,8 +104,8 @@ used `(₦150.00)`. It had to pick one before code existed.
 
 - That a latin-only call makes the ₦ flash in a fallback font while it loads: expected from how the
   browser handles unicode-range, not observed.
-- A successful copy on a real device: it needs HTTPS, and no screen uses `<Money copyable>` until
-  T0.12.
+- A successful copy on a real device: it needs HTTPS, and no screen uses `<Money copyable>`
+  yet (T0.12 does not, ADR 0012).
 - A screen reader reading the spoken text and the status announcements: covered in markup by tests,
   not heard.
 

@@ -221,7 +221,13 @@ pnpm --filter @parity/web start   # serve the build
 - `pnpm -r typecheck` runs `next typegen` in the web app first. That generates `next-env.d.ts`, which
   is git-ignored, so a fresh clone has none until it runs.
 - The page at `/` is a placeholder that shows the tokens, the three typefaces, one icon and the theme
-  control. T0.12 and S1 replace it.
+  control. S1 replaces it.
+- `/records` lists the records from the API, so start the API first as described under "API" above
+  (the 29 seeded records are in `recon_suite`, built by `pnpm db:suite --build-only`; a full `db:suite`
+  run adds test fixtures). Without `ALLOW_UNAUTHENTICATED_DEV=true` the page shows the "sign in" state,
+  and with the API stopped it shows "Records could not be loaded".
+- `/dev/states` draws the records screen in every state from fixtures. Like `/dev/glyphs`, it is served
+  by `pnpm dev` only.
 - `/dev/glyphs` (the glyph test and the Money samples) is served by `pnpm dev` only. `start` runs a
   production build, so it answers 404 there.
 - To try the dev server on a phone, start it with `-H 0.0.0.0`, open `http://<your-LAN-IP>:3000`, and
@@ -233,4 +239,4 @@ pnpm --filter @parity/web start   # serve the build
   reads `apps/web/.env.local`, not the root `.env`.
 - Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
 - Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
-  building: `docs/adr/0009-nextjs-skeleton.md`, `docs/adr/0010-money-component.md` and `docs/adr/0011-api-client.md`.
+  building: `docs/adr/0009-nextjs-skeleton.md`, `docs/adr/0010-money-component.md`, `docs/adr/0011-api-client.md` and `docs/adr/0012-records-page.md`.
