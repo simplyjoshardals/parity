@@ -148,8 +148,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: A Server Component fetches `GET /records` through the API and renders a semantic table with `<Money>`. Done in ADR 0012.
   - Done when: Shows the 29 seeded records through the real stack.
   - Needs: T0.8, T0.10, T0.11
-- [ ] **T0.13. Caddy single origin** (2h) **NEW**
-  - Build: Compose service for Caddy: `/api/*` to the API, everything else to web. Dev rewrite as an alternative.
+- [x] **T0.13. Caddy single origin** (2h) **NEW**
+  - Build: Compose service for Caddy: `/api/*` to the API, everything else to web. Dev rewrite as an alternative. Done in ADR 0013.
   - Done when: One URL serves the page and the API. No CORS configuration anywhere.
   - Needs: T0.6, T0.9
 - [ ] **T0.14. Mock mode skeleton** (2h)

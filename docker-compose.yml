@@ -1,4 +1,5 @@
-# Parity local stack. T0.2 adds only the database; api, worker, web and proxy join in later tasks.
+# Parity local stack: the database (T0.2) and the proxy (T0.13). The worker joins in a later task.
+# The api and web run on the host with pnpm, and the proxy reaches them (docs/adr/0013-single-origin.md).
 name: parity
 
 services:
@@ -31,6 +32,24 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+
+  # One origin for the browser (T0.13): /api/* goes to the API, everything else to the web app.
+  # Start it with `docker compose up -d proxy`, then open http://localhost:8080.
+  proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      # Read by the Caddyfile. host.docker.internal is this machine, where `pnpm dev` runs the apps.
+      API_UPSTREAM: ${API_UPSTREAM:-host.docker.internal:4000}
+      WEB_UPSTREAM: ${WEB_UPSTREAM:-host.docker.internal:3000}
+    extra_hosts:
+      # Docker Desktop defines host.docker.internal itself. This line makes it work on Linux too.
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Loopback only, like the database. Port 80 is often taken on Windows, so the default is 8080.
+      - "127.0.0.1:${PROXY_PORT:-8080}:80"
+    volumes:
+      # A change to the Caddyfile needs: docker compose restart proxy
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
 
 volumes:
   pgdata:

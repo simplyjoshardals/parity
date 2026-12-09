@@ -118,7 +118,7 @@ In PowerShell `curl` is an alias for another command, so type `curl.exe`.
 
 - A bad or missing variable stops the start with one line per problem, and no password in it.
 - `/healthz` says the process is alive. `/readyz` also checks the database and answers 503
-  `SERVICE_UNAVAILABLE` when it cannot. Both sit outside `/api/v1`, and the proxy will not route them.
+  `SERVICE_UNAVAILABLE` when it cannot. Both sit outside `/api/v1`, and the proxy does not route them.
 - Every response carries `X-Correlation-Id`. Send your own (letters, digits, `.`, `_`, `-`, up to
   64 characters) or the API makes one. Errors are `application/problem+json` with a `code`.
 - Logs are JSON lines, one per event, each with `correlationId`. Probe requests are not logged.
@@ -162,7 +162,7 @@ the seed is left as it was. CI runs them after the drift check and before the 84
 ## Layout
 
 `apps/web`, `apps/api`, `apps/worker`, `packages/{contracts,domain,application,db}` and
-`tools/lint`, plus `infra/postgres` for the database scripts and `.github/workflows` for CI. `packages/db` holds the Prisma schema
+`tools/lint`, plus `infra/postgres` for the database scripts, `.github/workflows` for CI and the root `Caddyfile` for the proxy. `packages/db` holds the Prisma schema
 and config, the client factory and the connection check. `packages/contracts` holds the Zod schemas that the API and the web app share (money, problem details, pagination, records) and the error code table, which a test checks against `BACKEND_CONTRACT.md`. Shared tool versions live in the `catalog:` block of `pnpm-workspace.yaml`.
 See `docs/adr/0001-monorepo-tooling.md` for why.
 
@@ -240,3 +240,44 @@ pnpm --filter @parity/web start   # serve the build
 - Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
 - Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
   building: `docs/adr/0009-nextjs-skeleton.md`, `docs/adr/0010-money-component.md`, `docs/adr/0011-api-client.md` and `docs/adr/0012-records-page.md`.
+
+## Single origin (Caddy, T0.13)
+
+The browser should see one origin: the page and `/api/*` both come from `http://localhost:8080`.
+Cookies stay first-party and the API needs no CORS. Caddy runs in Compose and reaches the API and the
+web app that `pnpm` runs on this machine.
+
+```bash
+docker compose up -d --wait db                 # the API's /readyz needs the database
+pnpm --filter @parity/api dev                  # terminal 1: http://127.0.0.1:4000
+pnpm --filter @parity/web dev                  # terminal 2: http://localhost:3000
+docker compose up -d proxy                     # terminal 3: http://localhost:8080
+curl.exe -i http://localhost:8080/api/v1/records   # the API, through the proxy
+curl.exe -i http://localhost:8080/healthz          # NOT the API: the web app's 404
+```
+
+Then open `http://localhost:8080/records`. Use `localhost`, not `127.0.0.1`: Next blocks its dev socket
+from an origin it does not know, and only `localhost` is allowed by default.
+
+| Variable       | Default                       | Meaning                                       |
+| -------------- | ----------------------------- | --------------------------------------------- |
+| `PROXY_PORT`   | `8080`                        | Host port, published on `127.0.0.1` only.     |
+| `API_UPSTREAM` | `host.docker.internal:4000`   | Where the proxy sends `/api` and `/api/*`.    |
+| `WEB_UPSTREAM` | `host.docker.internal:3000`   | Where the proxy sends everything else.        |
+
+- Set them in the root `.env` (Compose reads it). `docker compose stop proxy` stops it. After editing
+  the `Caddyfile` run `docker compose restart proxy`; if the container still shows the old file (a
+  Windows bind-mount quirk), run `docker compose up -d --force-recreate proxy`.
+- A `502` with an empty body means an upstream is not reachable: the app is stopped, or it listens on
+  `127.0.0.1` and the container cannot reach it. Check `docker compose logs proxy` first. The web app
+  already listens on every interface under `next dev`. For the API, set `HOST=0.0.0.0` in `.env` and
+  restart it. **That opens the API to your network**, and with `ALLOW_UNAUTHENTICATED_DEV=true` anyone
+  there can read the records. Keep the flag off, or stay on a network you trust, and answer Windows
+  Firewall's prompt for private networks only.
+- Without Docker, `pnpm --filter @parity/web dev` alone gives one origin too: `next dev` rewrites
+  `http://localhost:3000/api/*` to `API_INTERNAL_URL`. Production builds have no such rewrite.
+- Server Components still call the API directly at `API_INTERNAL_URL`, not through the proxy.
+- `/healthz` and `/readyz` are not routed. Check them on `http://127.0.0.1:4000`.
+- The tests are `packages/db/test/proxy-config.test.ts` (routing, pinned image, loopback port, no CORS)
+  and `apps/web/test/dev-api-proxy.test.ts`. They read files and run no container. Why it is built this
+  way: `docs/adr/0013-single-origin.md`.

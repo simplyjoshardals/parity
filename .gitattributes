@@ -1,4 +1,5 @@
-# Shell and SQL files run inside Linux containers. CRLF line endings (Windows checkouts)
+# Shell and SQL files, and the Caddyfile, run inside Linux containers. CRLF line endings (Windows checkouts)
 # break them, so always keep LF.
 *.sh  text eol=lf
 *.sql text eol=lf
+Caddyfile text eol=lf

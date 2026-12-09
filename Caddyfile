@@ -1,0 +1,24 @@
+# One origin for the browser (T0.13, docs/adr/0013-single-origin.md).
+#   /api and /api/*  ->  the API   (the path is passed on unchanged: the API serves /api/v1/...)
+#   everything else  ->  the web app
+# CORS is deliberately absent. With one origin the browser never makes a cross-origin request.
+# The probes /healthz and /readyz are not routed to the API (ADR 0006), so they fall through to web.
+# Upstreams come from the proxy service in docker-compose.yml. The defaults reach the apps running
+# on this machine from inside the container.
+{
+	# Plain HTTP on a loopback port. TLS belongs to the hosted setup (T0b.6, production).
+	auto_https off
+	admin off
+}
+
+:80 {
+	@api path /api /api/*
+
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:host.docker.internal:4000}
+	}
+
+	handle {
+		reverse_proxy {$WEB_UPSTREAM:host.docker.internal:3000}
+	}
+}

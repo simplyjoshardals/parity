@@ -89,6 +89,10 @@ OpenAPI (T0b.5), an `api` service in Compose (T0.13), the `current` field of a p
 (`VERSION_CONFLICT`), and authentication. `server.ts` has no automated test: it needs a real
 database, so it is checked by hand (docs/SETUP.md, "API").
 
+Update, T0.13 (ADR 0013): the proxy is built. `trustProxy` stays with T0b.6, which owns the login rate
+limit keyed by client IP, and the `api` service in Compose was not needed: Caddy reaches the API on the
+host.
+
 ## Consequences
 
 - `pnpm-lock.yaml` changes and must be committed, because CI installs with `--frozen-lockfile`.
