@@ -137,10 +137,11 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Light and dark switch with no flash. Fonts load. One Phosphor icon renders through the wrapper.
   - Needs: T0.1
   - Verified: unit and component tests, lint, typecheck and the dev server in the sandbox; the project owner checked the page in a browser in both themes at 360, 768 and 1280px, and reported the no-flash reload, the fonts and the icons as working. Not exercised: a production build with the real fonts (see ADR 0009).
-- [ ] **T0.10. Glyph page and Money component** (2h)
-  - Build: Dev-only `/dev/glyphs` page and the `<Money>` component (BigInt, dimmed kobo, parentheses negatives, right-aligned, copy).
+- [x] **T0.10. Glyph page and Money component** (2h)
+  - Build: Dev-only `/dev/glyphs` page and the `<Money>` component (BigInt, dimmed kobo, parentheses negatives, right-aligned, copy). Done in ADR 0010.
   - Done when: `₦1,234,567.89` renders in all three families. Each ₦ is drawn by its own family (Rendered Fonts), and a test fails if any font call loses `latin-ext`. Money unit tests pass.
   - Needs: T0.9
+  - Verified: unit and component tests, lint, typecheck and the dev server in the sandbox; the project owner checked in a browser that Rendered Fonts names the right family for the ₦ in all three, the glyph page at 360 and 1280px in both themes, `/dev/glyphs` answering 404 under `build` and `start`, a copy on desktop, and "Copy failed" on a phone over plain `http`. Not exercised: a successful copy over HTTPS on a real device, and a screen reader (see ADR 0010).
 - [ ] **T0.11. Typed API client with two fetchers** (2h) **NEW**
   - Build: `createApi`, `serverApi` (forwards cookie and correlation id from `next/headers`), `browserApi`, `ApiError` mapping from problem+json, dev-only response validation.
   - Done when: Unit tests for error mapping. `cookies()` and `headers()` async behaviour confirmed in the installed Next version.

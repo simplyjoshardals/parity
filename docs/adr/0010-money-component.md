@@ -1,6 +1,6 @@
 # ADR 0010: Money formatting, the Money component and the glyph page (T0.10)
 
-Status: Built, 8 Dec 2026 (task T0.10). Reviewed twice. Rendered Fonts confirmed for all three families. Ready to close.
+Status: Accepted, 9 Dec 2026 (task T0.10)
 
 ## Context
 
@@ -47,7 +47,7 @@ used `(₦150.00)`. It had to pick one before code existed.
     would break "never fail silently". A small "Copied" or "Copy failed" label sits beside the figure
     for 1.5 seconds. It is absolutely positioned, so nothing shifts, and a `role="status"` region
     announces it ("Copied minus ₦150.00", "Copy failed for minus ₦150.00"). A missing, insecure or
-    refused clipboard all end as "Copy failed". The strip replaces this when it exists. Nothing
+    refused clipboard, and one that does not answer within 2 seconds, all end as "Copy failed". The strip replaces this when it exists. Nothing
     animates, so reduced motion needs no special case.
 11. **Colour.** In ink the integer and brackets are ink and the symbol, point and kobo digits are
     muted. A non-zero difference is danger all the way through; a zero difference is muted.
@@ -94,10 +94,25 @@ used `(₦150.00)`. It had to pick one before code existed.
   column are the normal look of a sticky column, and the widest-figure box got Plain and Copyable
   labels.
 
+- 9 Dec 2026, real device: a tap on a copy button gave neither a copy nor a label. Cause not yet
+  known. Candidates: the Plain column was tapped (it is not a button), the button was not hydrated
+  on the phone, or the clipboard promise never settled. The last one was reproducible in a test and
+  is fixed: a 2 second deadline turns it into "Copy failed".
+
 ## Not verified by tests
 
 - That a latin-only call makes the ₦ flash in a fallback font while it loads: expected from how the
   browser handles unicode-range, not observed.
-- A production build answering 404 for `/dev/glyphs`: the layout and guard are unit-tested, but
-  `next build` needs Google Fonts access.
-- The client island in a real browser (hydration, the clipboard permission prompt, touch sizes).
+- A successful copy on a real device: it needs HTTPS, and no screen uses `<Money copyable>` until
+  T0.12.
+- A screen reader reading the spoken text and the status announcements: covered in markup by tests,
+  not heard.
+
+## Checked by the project owner, 9 Dec 2026
+
+- Rendered Fonts for the lone ₦ names Fraunces, Source Sans 3 and Source Code Pro, from network files.
+- The glyph page at 360px and 1280px, in light and dark.
+- A production build answers 404 for `/dev/glyphs` under `build` and `start`.
+- On desktop a copyable figure copies the displayed text and shows "Copied".
+- On a phone over plain `http` a copy button shows "Copy failed". The dev server first had to list
+  the phone's address in `allowedDevOrigins`; until then client components did not respond at all.

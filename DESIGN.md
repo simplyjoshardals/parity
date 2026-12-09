@@ -279,7 +279,7 @@ Amounts arrive from the API as `{ minor: "970000", currency: "NGN" }`, where `mi
 - **An amount that cannot be shown** (not whole digits, outside signed 64-bit, a malformed currency) renders a visible "invalid amount" mark. It never shows a guessed figure.
 - **Totals and differences** sit above a double rule.
 - Other currencies: show the ISO code before the number (`USD 12.00`).
-- Copy is opt-in (`copyable`), so a table of figures is not full of tab stops. A copyable figure is a button, and a click or Enter copies exactly the displayed text. The element's `title` shows the integer kobo. Until the receipt strip exists (S1), a small "Copied" or "Copy failed" label appears beside the figure for 1.5s and is announced through `role="status"`; the strip replaces it. A missing or refused clipboard shows "Copy failed". Screen readers get one sentence ("minus ₦150.00"), not the drawn pieces.
+- Copy is opt-in (`copyable`), so a table of figures is not full of tab stops. A copyable figure is a button, and a click or Enter copies exactly the displayed text. The element's `title` shows the integer kobo. Until the receipt strip exists (S1), a small "Copied" or "Copy failed" label appears beside the figure for 1.5s and is announced through `role="status"`; the strip replaces it. A missing or refused clipboard, or one that does not answer within 2 seconds, shows "Copy failed". Screen readers get one sentence ("minus ₦150.00"), not the drawn pieces.
 
 ### 4.2 Dates and times
 

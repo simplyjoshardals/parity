@@ -224,6 +224,10 @@ pnpm --filter @parity/web start   # serve the build
   control. T0.12 and S1 replace it.
 - `/dev/glyphs` (the glyph test and the Money samples) is served by `pnpm dev` only. `start` runs a
   production build, so it answers 404 there.
+- To try the dev server on a phone, start it with `-H 0.0.0.0`, open `http://<your-LAN-IP>:3000`, and
+  list that address (wildcards work, such as `172.20.10.*`) in `allowedDevOrigins` in
+  `apps/web/next.config.ts`. Without it Next blocks the dev socket and client components do not
+  respond. The clipboard needs HTTPS, so a copy button shows "Copy failed" on plain `http`.
 - Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
 - Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
-  building: `docs/adr/0009-nextjs-skeleton.md`.
+  building: `docs/adr/0009-nextjs-skeleton.md` and `docs/adr/0010-money-component.md`.

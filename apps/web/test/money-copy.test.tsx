@@ -170,6 +170,55 @@ describe("MoneyCopy: failure is never silent", () => {
   });
 });
 
+describe("MoneyCopy: a clipboard that never answers", () => {
+  it("says Copy failed after 2 seconds instead of staying silent", async () => {
+    stubClipboard(() => new Promise<void>(() => undefined));
+    render(<Money value={{ minor: "100", currency: "NGN" }} copyable />);
+
+    await click("Copy ₦1.00");
+    expect(screen.queryByText("Copy failed")).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(screen.getByText("Copy failed")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Copy failed for ₦1.00");
+  });
+
+  it("does not turn into Copied if the clipboard answers after the deadline", async () => {
+    let answer: () => void = () => undefined;
+    stubClipboard(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    render(<Money value={{ minor: "100", currency: "NGN" }} copyable />);
+
+    await click("Copy ₦1.00");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await act(async () => {
+      answer();
+    });
+
+    expect(screen.getByText("Copy failed")).toBeTruthy();
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
+  it("leaves no stray deadline timer behind after a normal copy", async () => {
+    stubClipboard(() => Promise.resolve());
+    render(<Money value={{ minor: "100", currency: "NGN" }} copyable />);
+
+    await click("Copy ₦1.00");
+
+    // Only the 1.5 second label timer is left. A leaked deadline timer would make this 2.
+    expect(vi.getTimerCount()).toBe(1);
+  });
+});
+
 describe("MoneyCopy: lifecycle", () => {
   it("does not touch the page after it is removed while the label is showing", async () => {
     stubClipboard(() => Promise.resolve());
