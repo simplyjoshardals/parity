@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { IdSchema } from "./ids.js";
-import { MoneySchema } from "./money.js";
+import { IdSchema } from "./ids.ts";
+import { MoneySchema } from "./money.ts";
 
 // The record list item of BACKEND_CONTRACT.md section 3.3 and the trail of section 4.
 // Response shapes: unknown fields are stripped, so an older web build survives a newer API.

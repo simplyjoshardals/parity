@@ -67,6 +67,7 @@ temporary copy of the problem type and the code table inside `apps/api`.
 `fastify-type-provider-zod` and the OpenAPI document (T0b.5), the typed fetch client, job payloads,
 every other request and response schema, and the Next.js setting that lets the web build compile this
 package (it exports TypeScript source, so Next will need it listed in `transpilePackages`).
+Update, T0.11 (ADR 0011): `transpilePackages` was not needed. Relative imports in `src` now end in `.ts`.
 
 ## Consequences
 

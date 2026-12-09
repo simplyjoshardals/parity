@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ErrorCodeSchema } from "./errors.js";
+import { ErrorCodeSchema } from "./errors.ts";
 
 // Problem details (RFC 9457), the shape of BACKEND_CONTRACT.md section 1.1.
 // Human text lives in `detail`, but the UI branches on `code` only.

@@ -56,4 +56,5 @@ change.
   web app is deployed (T0b).
 - `@parity/contracts` exports TypeScript source with `.js` import specifiers. T0.11 will be the first
   import from the web app and may need `transpilePackages` and `.js` to `.ts` resolution.
+  Settled in T0.11 (ADR 0011): the specifiers are now `.ts`, and no Next setting is needed.
 - The page at `/` is a placeholder with swatches, a type specimen and the theme control.

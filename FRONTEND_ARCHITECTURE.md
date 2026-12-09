@@ -43,7 +43,7 @@ The frontend is a Next.js app that contains **no business rules and no database 
 | Next.js `proxy` (formerly `middleware`) file name and behaviour in 16 | **Unverified** | Used only for UX redirects. Confirm the current file convention before writing it |
 | Rewrites with large multipart uploads in dev | **Unverified** | Next's rewrite proxy may cap request body size. Test a large CSV through it in slice S3, and use Caddy in dev as well if it does |
 | Strict CSP with Next's inline bootstrap scripts | **Unverified** | Needs a nonce strategy. Settle in slice S1 |
-| `cookies()` and `headers()` being async in the installed version | Partial | `await cookies()` verified in 16.4.6 (T0.9: the root layout and the page build, and the cookie value reaches `<html>`). `headers()` is the same API and is confirmed when the T0.11 server client first uses it |
+| `cookies()` and `headers()` being async in the installed version | Verified | Both return a promise in 16.4.6. `await cookies()` is used by the root layout (T0.9) and `await headers()` by the server API client (T0.11, ADR 0011) |
 
 ---
 
@@ -106,20 +106,26 @@ export function createApi(fetcher: Fetcher) {
 }
 
 // lib/api/server.ts: runs only on the server
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 export async function serverApi() {
-  const cookie = (await cookies()).toString();
-  const correlationId = (await headers()).get("x-correlation-id") ?? crypto.randomUUID();
-  return createApi(makeFetcher({ baseUrl: process.env.API_INTERNAL_URL!, headers: { cookie, "x-correlation-id": correlationId } }));
+  const incoming = await headers();
+  const cookie = incoming.get("cookie"); // raw: cookies().toString() re-encodes values
+  const correlationId = /* the incoming x-correlation-id if well formed, else */ crypto.randomUUID();
+  return createApi(makeFetcher({
+    baseUrl: apiBaseUrl(process.env.API_INTERNAL_URL, process.env.NODE_ENV), // origin + /api/v1
+    headers: { "x-correlation-id": correlationId, ...(cookie && { cookie }) },
+  }));
 }
 
 // lib/api/browser.ts: relative URLs on the single origin, cookie sent by the browser
 export const browserApi = createApi(makeFetcher({ baseUrl: "/api/v1", credentials: "same-origin" }));
 ```
 
-- **Responses are validated against the Zod schema in development and tests**, and not in production, so contract drift fails loudly before it ships.
-- `makeFetcher` turns an `application/problem+json` response into an `ApiError` carrying `code`, `status`, `correlationId`, `errors[]` and `current`. The UI branches on `code`.
-- Server fetches are uncached and depend on the cookie, so these pages render dynamically. `API_INTERNAL_URL` is server-only configuration. It is not a secret, but never expose it.
+- **Responses are validated against the Zod schema in development and tests**, and not in production, so contract drift fails loudly before it ships. The body is returned as received either way, so response schemas must not transform values.
+- `makeFetcher` throws an `ApiError` for every failure, with `kind`, `code`, `status`, `correlationId`, `errors[]` and `current`. `kind` is `problem` (a problem+json body, `code` set), `http` (an error status without a usable problem body), `network`, `timeout` or `invalid_response`. The UI branches on `kind`, then `code`.
+- Requests time out after 10 seconds. A caller's own abort is rethrown unchanged.
+- A client has one method per endpoint that exists in the API. So far: `records.list`.
+- Server fetches are uncached and depend on the cookie, so these pages render dynamically. `API_INTERNAL_URL` is server-only configuration: an origin such as `http://127.0.0.1:4000`, which is the default in development and tests and is required otherwise. It is not a secret, but never expose it.
 
 ### 4.2 Client islands and TanStack Query
 
@@ -212,7 +218,7 @@ apps/web/
     islands/                     ThemeToggle, MoneyCopy, HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
     icons/                       Icon.tsx (the only importer of Phosphor), custom icons
   lib/
-    api/                         create-api, server, browser, errors, mock
+    api/                         create-api, fetcher, errors, server, browser (mock: T0.14)
     format/                      money, date (WAT), reference
     theme/                       theme (pure rules), server (cookie read)
     hooks/                       useHotkeys, useOnline, useIdempotencyKey
@@ -234,9 +240,10 @@ Single origin (ARCHITECTURE.md 3.4): a reverse proxy in Compose and production, 
 
 ## 10. Error handling
 
-- `ApiError` carries `code`. A single mapper turns `code` into UI: field errors, a conflict banner, a consequence-sheet message, a receipt strip, or an error state.
+- `ApiError` carries `kind` and `code` (section 4.1). A single mapper turns them into UI: field errors, a conflict banner, a consequence-sheet message, a receipt strip, or an error state.
 - Route segments get `error.tsx`. The root gets `global-error.tsx`. Panels catch their own errors.
 - Every error state shows the correlation id and says what is safe (DESIGN.md section 8).
+- A Server Component catches `ApiError` itself: a production build does not pass its fields on to `error.tsx`.
 - Network failure becomes the offline strip and disabled mutations, not an error page.
 
 ---
@@ -292,6 +299,5 @@ This replaces Storybook and MSW (two heavy dependencies) with a small in-repo me
 | Next.js `proxy` versus `middleware` file convention in 16 | Slice S1 |
 | CSP and nonce strategy | Slice S1 |
 | Large-file uploads through the dev rewrite | Slice S3 |
-| `headers()` async behaviour in the installed version (`cookies()` is verified) | T0.11 |
 | Base UI components and props needed (dialog, popover, menu, select, tooltip) at the installed version | Slice S1 |
 | Trail derivation latency at 100k records | Slice S2 |

@@ -142,10 +142,11 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: `₦1,234,567.89` renders in all three families. Each ₦ is drawn by its own family (Rendered Fonts), and a test fails if any font call loses `latin-ext`. Money unit tests pass.
   - Needs: T0.9
   - Verified: unit and component tests, lint, typecheck and the dev server in the sandbox; the project owner checked in a browser that Rendered Fonts names the right family for the ₦ in all three, the glyph page at 360 and 1280px in both themes, `/dev/glyphs` answering 404 under `build` and `start`, a copy on desktop, and "Copy failed" on a phone over plain `http`. Not exercised: a successful copy over HTTPS on a real device, and a screen reader (see ADR 0010).
-- [ ] **T0.11. Typed API client with two fetchers** (2h) **NEW**
+- [x] **T0.11. Typed API client with two fetchers** (2h) **NEW**
   - Build: `createApi`, `serverApi` (forwards cookie and correlation id from `next/headers`), `browserApi`, `ApiError` mapping from problem+json, dev-only response validation.
   - Done when: Unit tests for error mapping. `cookies()` and `headers()` async behaviour confirmed in the installed Next version.
   - Needs: T0.7, T0.9
+  - Verified: unit tests, lint and web typecheck in the sandbox, plus a temporary page against the real Fastify app with an in-memory repository (ADR 0011); the project owner applied the change and reported that the run steps worked as expected. Not exercised: a page reading from Postgres (T0.12), or `browserApi` in a real browser (needs T0.13).
 - [ ] **T0.12. Records page (plain table)** (2h)
   - Build: A Server Component fetches `GET /records` through the API and renders a semantic table with `<Money>`.
   - Done when: Shows the 29 seeded records through the real stack.

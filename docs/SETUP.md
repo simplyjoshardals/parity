@@ -228,6 +228,9 @@ pnpm --filter @parity/web start   # serve the build
   list that address (wildcards work, such as `172.20.10.*`) in `allowedDevOrigins` in
   `apps/web/next.config.ts`. Without it Next blocks the dev socket and client components do not
   respond. The clipboard needs HTTPS, so a copy button shows "Copy failed" on plain `http`.
+- Server Components reach the API at `API_INTERNAL_URL` (default `http://127.0.0.1:4000` under
+  `dev`). `start` runs in production mode, so it needs the variable once a page calls the API. Next
+  reads `apps/web/.env.local`, not the root `.env`.
 - Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
 - Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
-  building: `docs/adr/0009-nextjs-skeleton.md` and `docs/adr/0010-money-component.md`.
+  building: `docs/adr/0009-nextjs-skeleton.md`, `docs/adr/0010-money-component.md` and `docs/adr/0011-api-client.md`.

@@ -27,8 +27,8 @@ used `(₦150.00)`. It had to pick one before code existed.
    on purpose, because response validation in T0.11 is development-only.
 5. **No runtime import of `@parity/contracts` in the formatter.** It keeps its own copy of the two
    patterns. `test/money-format.test.ts` runs both against the same fixed and generated samples,
-   so a change to the contract that the formatter does not follow fails the build. (T0.11 is still
-   the first web code to import the package at runtime.)
+   so a change to the contract that the formatter does not follow fails the build. (The API client of
+   T0.11, ADR 0011, is the first web code to import the package at runtime.)
 6. **Two decimals for every currency.** The contract carries no currency exponent and REQUIREMENTS
    says NGN only for the MVP. A currency with another exponent needs the contract to say so first.
 7. **The pieces are returned, not only the string.** `lead`, `symbol`, `separator`, `integer`,

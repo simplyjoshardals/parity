@@ -6,8 +6,8 @@
 
 // The same rules as `MinorUnitsSchema` and `CurrencySchema` in @parity/contracts. They are written
 // out here instead of imported so this file stays a plain module with no runtime import of the
-// package (T0.11 is the first web code to do that). test/money-format.test.ts runs both against
-// the same samples and fails if they ever disagree.
+// package. test/money-format.test.ts runs both against the same samples and fails if they ever
+// disagree.
 const MINOR_PATTERN = /^(0|-?[1-9]\d*)$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
@@ -28,7 +28,7 @@ export type ParseMinorResult =
  * Reads the `minor` text of a Money (whole kobo) into a bigint. Never throws and never guesses:
  * anything but digits with an optional minus, or a value outside signed 64-bit, is an error the
  * caller can tell apart. `input` is `unknown` because the data may come from a mock or from a
- * response nobody validated yet (T0.11 validates in development only).
+ * response nobody validated (the API client validates in development only).
  */
 export function parseMinor(input: unknown): ParseMinorResult {
   if (typeof input !== "string") return { ok: false, reason: "not-text" };
