@@ -40,7 +40,7 @@ The frontend is a Next.js app that contains **no business rules and no database 
 | Phosphor in React | Verified | Six weights, `IconBase` for custom icons, a separate `ssr` import path for Server Components that cannot use `IconContext`, and `optimizePackageImports` for bundle size |
 | ₦ in the chosen fonts | Verified by test | Present in Fraunces, Source Sans 3 and Source Code Pro **only in `latin-ext`** (DESIGN.md 1.3) |
 | Zod 4 with React Hook Form resolvers | **Unverified** | Confirm the installed `@hookform/resolvers` supports the Zod major used by `packages/contracts` |
-| Next.js `proxy` (formerly `middleware`) file name and behaviour in 16 | **Unverified** | Used only for UX redirects. Confirm the current file convention before writing it |
+| Next.js `proxy` (formerly `middleware`) file name and behaviour in 16 | **Partly verified** | The file is `proxy.ts`. T0.14 uses it to carry the mock scenario header, and a temporary app on 16.4.6 loaded it in `next dev` and `next build` (listed as "Proxy (Middleware)"). Its use for sign-in redirects, with cookies, is still unverified (slice S1) |
 | Rewrites with large multipart uploads in dev | **Unverified** | Next's rewrite proxy may cap request body size. Test a large CSV through it in slice S3, and use Caddy in dev as well if it does |
 | Strict CSP with Next's inline bootstrap scripts | **Unverified** | Needs a nonce strategy. Settle in slice S1 |
 | `cookies()` and `headers()` being async in the installed version | Verified | Both return a promise in 16.4.6. `await cookies()` is used by the root layout (T0.9) and `await headers()` by the server API client (T0.11, ADR 0011) |
@@ -125,6 +125,7 @@ export const browserApi = createApi(makeFetcher({ baseUrl: "/api/v1", credential
 - `makeFetcher` throws an `ApiError` for every failure, with `kind`, `code`, `status`, `correlationId`, `errors[]` and `current`. `kind` is `problem` (a problem+json body, `code` set), `http` (an error status without a usable problem body), `network`, `timeout` or `invalid_response`. The UI branches on `kind`, then `code`.
 - Requests time out after 10 seconds. A caller's own abort is rethrown unchanged.
 - A client has one method per endpoint that exists in the API. So far: `records.list`.
+- `serverApi()` returns the mock implementation instead when `API_MODE=mock` (11.1). Nothing that calls it can tell the difference.
 - Server fetches are uncached and depend on the cookie, so these pages render dynamically. `API_INTERNAL_URL` is server-only configuration: an origin such as `http://127.0.0.1:4000`, which is the default in development and tests and is required otherwise. It is not a secret, but never expose it.
 
 ### 4.2 Client islands and TanStack Query
@@ -218,7 +219,7 @@ apps/web/
     islands/                     ThemeToggle, MoneyCopy, HealthStrip, AutoRefresh, CommandPalette, ManualMatch, ImportWizard, ...
     icons/                       Icon.tsx (the only importer of Phosphor), custom icons
   lib/
-    api/                         create-api, fetcher, errors, server, browser (mock: T0.14)
+    api/                         create-api, fetcher, errors, server, browser, mode, mock/ (T0.14)
     format/                      money, date (WAT), record-kind, reference
     records/                     load (RecordsLoad), failure-copy, fixtures (ADR 0012)
     theme/                       theme (pure rules), server (cookie read)
@@ -226,7 +227,7 @@ apps/web/
     dev.ts                       devRoutesEnabled, the production guard for (dev) routes
   public/theme-init.js           the no-flash script, served as a static file
   test/                          Vitest files (run from the repo root); imports are relative, there is no @/ alias
-  middleware or proxy file       UX redirects only (name to confirm)
+  proxy.ts                       mock scenario header (T0.14, development and test only); UX redirects only after that (S1)
 ```
 
 `apps/web/tsconfig.json` overrides the base for Next: `moduleResolution: bundler`, DOM libs, `jsx: react-jsx`, the `next` plugin, and `types: ["node"]` (ADR 0001 point 4 allows it for packages that need Node, and Next's server code reads `process.env`). The `typecheck` script runs `next typegen` first, which generates the git-ignored `next-env.d.ts`.
@@ -235,7 +236,7 @@ apps/web/
 
 ### 9.1 Auth in the frontend
 
-Single origin (ARCHITECTURE.md 3.4): a reverse proxy in Compose and production, a Next rewrite in development. Server components forward the cookie. The proxy or middleware file redirects unauthenticated users to sign-in **for UX only**. The API is the authority. A 401 from any call routes to sign-in with the session-ended notice, and a 403 renders the forbidden page naming the role needed.
+Single origin (ARCHITECTURE.md 3.4): a reverse proxy in Compose and production, a Next rewrite in development. Server components forward the cookie. The `proxy.ts` file (Next 16's name for middleware) redirects unauthenticated users to sign-in **for UX only**. The API is the authority. A 401 from any call routes to sign-in with the session-ended notice, and a 403 renders the forbidden page naming the role needed.
 
 ---
 
@@ -264,11 +265,11 @@ Single origin (ARCHITECTURE.md 3.4): a reverse proxy in Compose and production, 
 
 Slices are built against the contract before the backend exists:
 
-- `lib/api` exposes the same typed methods. A **mock implementation** reads fixtures derived from `seed_dev.sql` and the simulator dataset. It is selected by `API_MODE=mock`.
-- A query parameter `?scenario=` switches mock behaviour in development: `ok`, `empty`, `error`, `slow`, `conflict`, `offline`, `forbidden`. The dev-only `/dev/states` route lists every screen and scenario so the hard-to-reach states (conflict, partial failure) can be seen and tested without staging them.
+- `lib/api` exposes the same typed methods. A **mock implementation** reads fixtures derived from `seed_dev.sql` (the simulator dataset joins when a screen needs it). It is selected by `API_MODE=mock`, set in `apps/web/.env.local`, and is refused outside development and test (ADR 0014).
+- A query parameter `?scenario=` switches mock behaviour in development: `ok`, `empty`, `error` and `slow` exist (T0.14, `proxy.ts` carries the parameter to the server API client). `conflict`, `offline` and `forbidden` arrive with the first screen that needs them. The dev-only `/dev/states` route is meant to list every screen and scenario so the hard-to-reach states (conflict, partial failure) can be seen and tested without staging them. Today it draws the records screen from fixtures, and the scenarios are reached by URL, such as `/records?scenario=error`.
 - Swapping in the real backend changes one environment variable, not any component.
 
-Until mock mode exists, `/dev/states` (T0.12) draws the records screen in each state from fixtures: loading, success, partial, empty, and each kind of error and permission failure.
+`/dev/states` (T0.12) draws the records screen in each state from fixtures: loading, success, partial, empty, and each kind of error and permission failure. Those fixtures are hand-made for visual states, some deliberately outside the contract, so they stay separate from the mock's seed fixtures (ADR 0014).
 
 This replaces Storybook and MSW (two heavy dependencies) with a small in-repo mechanism.
 
@@ -299,7 +300,7 @@ This replaces Storybook and MSW (two heavy dependencies) with a small in-repo me
 | Item | Settle in |
 | --- | --- |
 | Zod 4 and `@hookform/resolvers` compatibility | Slice S1 |
-| Next.js `proxy` versus `middleware` file convention in 16 | Slice S1 |
+| Next.js `proxy` for sign-in redirects (the file name is settled: T0.14, ADR 0014) | Slice S1 |
 | CSP and nonce strategy | Slice S1 |
 | Large-file uploads through the dev rewrite | Slice S3 |
 | Base UI components and props needed (dialog, popover, menu, select, tooltip) at the installed version | Slice S1 |

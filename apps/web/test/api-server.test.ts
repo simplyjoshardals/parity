@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiBaseUrl, serverApi } from "../lib/api/server";
 
 const incoming = vi.hoisted(() => ({ headers: new Headers() }));
@@ -17,6 +17,12 @@ async function sentRequest(requestHeaders: Record<string, string>) {
   if (!call) throw new Error("fetch was not called");
   return { url: call[0], headers: new Headers(call[1].headers) };
 }
+
+// A developer's shell may have API_MODE=mock set. These tests are about the real client unless a
+// test says otherwise.
+beforeEach(() => {
+  vi.stubEnv("API_MODE", "real");
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -49,6 +55,75 @@ describe("serverApi", () => {
     vi.stubEnv("API_INTERNAL_URL", "http://api:4000");
 
     expect((await sentRequest({})).url).toBe("http://api:4000/api/v1/records");
+  });
+});
+
+describe("serverApi in mock mode (ADR 0014)", () => {
+  const fetchSpy = () => {
+    const spy = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", spy);
+    return spy;
+  };
+  const listWith = async (requestHeaders: Record<string, string>) => {
+    incoming.headers = new Headers(requestHeaders);
+    return (await serverApi()).records.list();
+  };
+
+  it("serves the seeded records and never calls the network", async () => {
+    vi.stubEnv("API_MODE", "mock");
+    const spy = fetchSpy();
+
+    const page = await listWith({});
+
+    expect(page.items).toHaveLength(29);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("follows the scenario header that proxy.ts sets", async () => {
+    vi.stubEnv("API_MODE", "mock");
+
+    expect(await listWith({ "x-mock-scenario": "empty" })).toEqual({ items: [], nextCursor: null });
+    await expect(listWith({ "x-mock-scenario": "error" })).rejects.toMatchObject({
+      kind: "problem",
+      code: "INTERNAL_ERROR",
+    });
+  });
+
+  it("uses ok when the header is empty", async () => {
+    vi.stubEnv("API_MODE", "mock");
+
+    expect((await listWith({ "x-mock-scenario": "" })).items).toHaveLength(29);
+  });
+
+  it("names a scenario it does not know, and lists the ones it does", async () => {
+    vi.stubEnv("API_MODE", "mock");
+
+    await expect(listWith({ "x-mock-scenario": "erorr" })).rejects.toThrow(
+      'Unknown mock scenario "erorr". Use one of: ok, empty, error, slow.',
+    );
+  });
+
+  it("is refused in production, and never reaches the network instead", async () => {
+    vi.stubEnv("API_MODE", "mock");
+    vi.stubEnv("NODE_ENV", "production");
+    const spy = fetchSpy();
+
+    await expect(listWith({})).rejects.toThrow("refused");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("refuses an API_MODE it does not know instead of quietly using the real API", async () => {
+    vi.stubEnv("API_MODE", "mcok");
+    const spy = fetchSpy();
+
+    await expect(listWith({})).rejects.toThrow('API_MODE must be "real" or "mock"');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("ignores the scenario header in real mode", async () => {
+    const sent = await sentRequest({ "x-mock-scenario": "error" });
+
+    expect(sent.url).toBe("http://127.0.0.1:4000/api/v1/records");
   });
 });
 

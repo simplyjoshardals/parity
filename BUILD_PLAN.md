@@ -152,8 +152,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Compose service for Caddy: `/api/*` to the API, everything else to web. Dev rewrite as an alternative. Done in ADR 0013.
   - Done when: One URL serves the page and the API. No CORS configuration anywhere.
   - Needs: T0.6, T0.9
-- [ ] **T0.14. Mock mode skeleton** (2h)
-  - Build: `API_MODE=mock` swaps in a mock implementation backed by fixtures derived from `seed_dev.sql`, with a `?scenario=` switch (`ok`, `empty`, `error`, `slow`).
+- [x] **T0.14. Mock mode skeleton** (2h)
+  - Build: `API_MODE=mock` swaps in a mock implementation backed by fixtures derived from `seed_dev.sql`, with a `?scenario=` switch (`ok`, `empty`, `error`, `slow`). Done in ADR 0014.
   - Done when: The records page renders from the mock with the API stopped, and shows the empty and error scenarios.
   - Needs: T0.11
 - [ ] **T0.15. Worker skeleton with heartbeat** (2h) **NEW**

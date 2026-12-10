@@ -1,7 +1,8 @@
 import type { RecordRow } from "@parity/contracts";
 import type { RecordsFailed, RecordsFailure, RecordsOk } from "./load";
 
-// Sample data for /dev/states and the tests. One row per kind, plus the awkward ones.
+// Sample data for /dev/states and the tests. One row per kind, plus the awkward ones. Not what mock
+// mode serves: that is lib/api/mock/seed-records.ts, which stays inside the contract (ADR 0014).
 
 const ACCOUNT = "00000000-0000-4000-8000-0000000000a1";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

@@ -33,7 +33,7 @@ problem+json and response validation in development. It is the first web code th
 
 - `browserApi` needs the single origin of T0.13 to reach the API from a real browser. Provided by
   T0.13 (ADR 0013): Caddy on `http://localhost:8080`, or the dev rewrite on `:3000`.
-- Mock mode is T0.14. Mapping errors to screens is a later task.
+- Mock mode is T0.14 (done: ADR 0014). Mapping errors to screens is a later task.
 - Production skips success validation, so a drifted API shows up as wrong data, not as an error.
 - A Server Component must catch `ApiError` itself; `error.tsx` does not receive its fields in a
   production build.

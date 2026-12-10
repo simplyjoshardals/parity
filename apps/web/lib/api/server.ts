@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 import { createApi, type Api } from "./create-api";
 import { makeFetcher } from "./fetcher";
+import { createMockApi } from "./mock/create-mock-api";
+import { parseApiMode, parseScenario, SCENARIO_HEADER } from "./mode";
 
 // Server Components only: `next/headers` does not build into a client bundle.
 
@@ -25,9 +27,26 @@ export function apiBaseUrl(value: string | undefined, nodeEnv: string | undefine
   return `${url.origin}/api/v1`;
 }
 
-/** A client for the current request: it forwards that user's cookie, so never keep or share it. */
+/**
+ * A client for the current request: it forwards that user's cookie, so never keep or share it.
+ * With `API_MODE=mock` (development and test only) it is the in-repo mock instead, and `?scenario=`
+ * picks what the mock does (ADR 0014). Nothing that calls this can tell the difference.
+ */
 export async function serverApi(): Promise<Api> {
+  const mode = parseApiMode(process.env.API_MODE, process.env.NODE_ENV);
   const incoming = await headers();
+
+  if (mode === "mock") {
+    // Set by proxy.ts from `?scenario=`. A typo is a setup mistake: say so, never fall back.
+    const scenario = parseScenario(incoming.get(SCENARIO_HEADER));
+    if (!scenario.ok) {
+      throw new Error(
+        `Unknown mock scenario "${scenario.received}". Use one of: ${scenario.allowed.join(", ")}.`,
+      );
+    }
+    return createMockApi(scenario.scenario);
+  }
+
   // The raw header. `cookies().toString()` re-encodes values, so they would not arrive as sent.
   const cookie = incoming.get("cookie");
   const received = incoming.get("x-correlation-id");

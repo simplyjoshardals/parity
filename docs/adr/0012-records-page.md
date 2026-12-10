@@ -28,7 +28,9 @@ handles loading, empty, error and permission failures.
    the month names are written out, because `en-GB` spells September "Sept". A date that does not
    exist (30 February) is invalid, since `Date.parse` quietly moves it to March.
 7. **`/dev/states`** draws every state from fixtures, because mock mode is T0.14. The fixtures are
-   in `lib/records` so that mode can reuse them.
+   in `lib/records` so that mode can reuse them. Settled in T0.14 (ADR 0014): it does not, because
+   `SAMPLE_ROWS` holds rows outside the contract on purpose (an amount of `12.5`). Mock mode has its
+   own fixture, copied from `seed_dev.sql`.
 8. **Additions to DESIGN.md:** the record kind names (4.8), the Error and Locked icons, and three
    lines of copy. Table rows have no hover colour, since a row is not clickable.
 9. **Nothing in the table is `copyable`.** DESIGN.md makes copy opt-in so a table of figures is not

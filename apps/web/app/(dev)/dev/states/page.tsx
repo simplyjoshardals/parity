@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "States" };
 
 // Every state of the records screen, drawn from fixtures, so the hard ones (an error, a slow load,
 // an auth failure) can be looked at without staging them. DESIGN.md 6.1, FRONTEND_ARCHITECTURE.md
-// 11.1. Mock mode (T0.14) will add scenarios for whole screens.
+// 11.1. Mock mode (T0.14, ADR 0014) serves whole screens through ?scenario=, from its own fixture.
 
 type Variant = { id: string; title: string; load: RecordsLoad | "loading" };
 

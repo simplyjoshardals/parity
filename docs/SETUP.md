@@ -226,6 +226,13 @@ pnpm --filter @parity/web start   # serve the build
   (the 29 seeded records are in `recon_suite`, built by `pnpm db:suite --build-only`; a full `db:suite`
   run adds test fixtures). Without `ALLOW_UNAUTHENTICATED_DEV=true` the page shows the "sign in" state,
   and with the API stopped it shows "Records could not be loaded".
+- Mock mode (T0.14) runs the web app with the API stopped. Put `API_MODE=mock` in `apps/web/.env.local`,
+  restart `dev`, and `/records` shows the 29 seeded records. Add `?scenario=empty`, `?scenario=error` or
+  `?scenario=slow` (a 3 second wait) to see those states; `ok` is the default, and a mistyped name is an
+  error, not a fallback. To use the API again, remove the line (or set `API_MODE=real`) and restart.
+  It changes only what Server Components fetch: the `/api/*` rewrite and the proxy below still reach the
+  real API. It is refused unless `NODE_ENV` is `development` or `test`, so `start` will not run it.
+  Why and how: `docs/adr/0014-mock-mode.md`.
 - `/dev/states` draws the records screen in every state from fixtures. Like `/dev/glyphs`, it is served
   by `pnpm dev` only.
 - `/dev/glyphs` (the glyph test and the Money samples) is served by `pnpm dev` only. `start` runs a
@@ -239,7 +246,7 @@ pnpm --filter @parity/web start   # serve the build
   reads `apps/web/.env.local`, not the root `.env`.
 - Web tests live in `apps/web/test` and run from the repo root with `pnpm test`.
 - Design source: `DESIGN.md`. Structure and rules: `FRONTEND_ARCHITECTURE.md`. Decisions made while
-  building: `docs/adr/0009-nextjs-skeleton.md`, `docs/adr/0010-money-component.md`, `docs/adr/0011-api-client.md` and `docs/adr/0012-records-page.md`.
+  building: `docs/adr/0009-nextjs-skeleton.md`, `docs/adr/0010-money-component.md`, `docs/adr/0011-api-client.md`, `docs/adr/0012-records-page.md` and `docs/adr/0014-mock-mode.md`.
 
 ## Single origin (Caddy, T0.13)
 
