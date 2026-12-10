@@ -17,3 +17,5 @@ export type {
 export { pingDatabase } from "./ping.js";
 export { listRecords } from "./records.js";
 export type { ListRecordsInput, ListRecordsResult, RecordPosition, RecordRow } from "./records.js";
+export { recordHeartbeat, removeHeartbeat } from "./worker-heartbeat.js";
+export type { HeartbeatInput } from "./worker-heartbeat.js";

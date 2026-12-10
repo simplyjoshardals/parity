@@ -64,8 +64,10 @@ jobs:
       #    means a difference. Run before the checks, which insert fixture rows.
       - run: pnpm db:suite --prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       # 3. The API's database tests (T0.8): the records repository and GET /records against the seeded
-      #    scratch database, as the API's own login. They only read, or write inside a transaction
-      #    that is rolled back, but they run before the 84 checks, whose fixtures change the counts.
+      #    scratch database, as the API's own login, and (T0.15) the worker heartbeat tests as the
+      #    worker's login, including a real SIGTERM. They only read, or write inside a transaction
+      #    that is rolled back, except the heartbeat rows, which they delete again. They run before
+      #    the 84 checks, whose fixtures change the counts.
       - run: pnpm test:db
       # 4. The 84 checks (CHECKs, triggers, policies, grants). Fails unless exactly 84 pass.
       - run: pnpm db:suite --tests-only

@@ -377,7 +377,7 @@ Honest trade-offs:
 
 ### 3.13 Logging and observability
 
-- **Recommend:** Pino (Fastify's built-in logger) in the API and the same logger configuration in the worker. A correlation id is generated or accepted at the edge, logged on every line, carried in job payloads and stored on audit rows. `/healthz` (process alive) and `/readyz` (database reachable) on API and worker. On the API they are root paths outside `/api/v1` that the proxy does not route, and a caller's correlation id is accepted only if it matches `[A-Za-z0-9._-]{1,64}` (built in T0.6, ADR 0006). A job-status page backed by pg-boss tables. Redact secrets and raw payloads in logs. Full metrics and tracing are post-MVP.
+- **Recommend:** Pino (Fastify's built-in logger) in the API and the same logger configuration in the worker. A correlation id is generated or accepted at the edge, logged on every line, carried in job payloads and stored on audit rows. `/healthz` (process alive) and `/readyz` (database reachable) on the API, and on the worker once it serves HTTP (not in T0.15: until then its liveness signal is the `worker_heartbeat` row, ADR 0015). On the API they are root paths outside `/api/v1` that the proxy does not route, and a caller's correlation id is accepted only if it matches `[A-Za-z0-9._-]{1,64}` (built in T0.6, ADR 0006). A job-status page backed by pg-boss tables. Redact secrets and raw payloads in logs. Full metrics and tracing are post-MVP.
 
 ### 3.14 Simulator
 

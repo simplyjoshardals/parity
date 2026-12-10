@@ -17,7 +17,7 @@ const envExample = read(".env.example");
 
 /** The first ```sql block after the "4.1 Migration 0001" heading in DATA_MODEL.md. */
 function migration0001FromDocs(): string {
-  const doc = read("DATA_MODEL.md");
+  const doc = read("/docs/DATA_MODEL.md");
   const heading = doc.indexOf("### 4.1 Migration 0001");
   if (heading === -1) throw new Error("DATA_MODEL.md has no '4.1 Migration 0001' heading");
   const match = /```sql\n([\s\S]*?)\n```/.exec(doc.slice(heading));

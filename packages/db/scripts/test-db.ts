@@ -8,6 +8,8 @@ import { SUITE_DATABASE, withDatabase } from "./suite-helpers.js";
 // `pnpm test:db`: runs the tests that need a real database (files ending in .db.test.ts) against the
 // scratch database that `pnpm db:suite --build-only` builds and seeds. Plain `pnpm test` skips them.
 // They only read, or write inside a transaction that is rolled back, so they never disturb the seed.
+// The one exception is the worker heartbeat tests: they commit rows under unique ids (a rolled-back
+// transaction would freeze now()) and delete them again, so the seed is left as it was.
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(packageRoot, "../..");
@@ -18,8 +20,18 @@ if (!runtimeUrl) {
   process.exit(1);
 }
 
-// The same login as the API uses, pointed at the scratch database. Never printed: it holds a password.
+// The worker's tests need the worker's own login: the API's may only read worker_heartbeat. Missing is
+// an error, not a skip, so a stale .env cannot make those tests silently disappear.
+const workerUrl = process.env["WORKER_DATABASE_URL"];
+if (!workerUrl) {
+  console.error("WORKER_DATABASE_URL is not set. Add the line from .env.example to your .env.");
+  process.exit(1);
+}
+
+// The same logins as the API and the worker use, pointed at the scratch database. Never printed: they
+// hold passwords.
 const suiteUrl = withDatabase(runtimeUrl, SUITE_DATABASE);
+const suiteWorkerUrl = withDatabase(workerUrl, SUITE_DATABASE);
 
 /** Vitest's own entry point, launched with node so no shell (and no .cmd file) is needed. */
 function vitestEntryPoint(): string {
@@ -39,7 +51,11 @@ console.log(
 
 const child = spawn(process.execPath, [vitestEntryPoint(), "run", ".db.test.ts"], {
   cwd: repoRoot,
-  env: { ...process.env, SUITE_DATABASE_URL: suiteUrl },
+  env: {
+    ...process.env,
+    SUITE_DATABASE_URL: suiteUrl,
+    SUITE_WORKER_DATABASE_URL: suiteWorkerUrl,
+  },
   stdio: "inherit",
 });
 child.on("error", (error) => {

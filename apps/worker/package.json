@@ -4,10 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "start": "tsx --env-file-if-exists=../../.env src/index.ts",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@parity/db": "workspace:*",
+    "pino": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:",
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "vitest": "catalog:"
   }
 }

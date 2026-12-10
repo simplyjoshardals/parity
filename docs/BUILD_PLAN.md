@@ -156,8 +156,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: `API_MODE=mock` swaps in a mock implementation backed by fixtures derived from `seed_dev.sql`, with a `?scenario=` switch (`ok`, `empty`, `error`, `slow`). Done in ADR 0014.
   - Done when: The records page renders from the mock with the API stopped, and shows the empty and error scenarios.
   - Needs: T0.11
-- [ ] **T0.15. Worker skeleton with heartbeat** (2h) **NEW**
-  - Build: Node process that connects, writes `worker_heartbeat` every 10s, and shuts down gracefully on SIGTERM.
+- [x] **T0.15. Worker skeleton with heartbeat** (2h) **NEW**
+  - Build: Node process that connects, writes `worker_heartbeat` every 10s, and shuts down gracefully on SIGTERM. Done in ADR 0015.
   - Done when: Heartbeat row updates while running. SIGTERM exits cleanly in under 5 seconds.
   - Needs: T0.4
 

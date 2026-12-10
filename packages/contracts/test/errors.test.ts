@@ -8,7 +8,7 @@ import { ERROR_CODES, ERROR_STATUS, ErrorCodeSchema } from "../src/index.js";
 // This reads the document, so a code added to one and not the other fails here.
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const contract = readFileSync(path.join(repoRoot, "BACKEND_CONTRACT.md"), "utf8");
+const contract = readFileSync(path.join(repoRoot, "/docs/BACKEND_CONTRACT.md"), "utf8");
 
 function catalogue(): Map<string, number> {
   const start = contract.indexOf("### 1.2 Error code catalogue");

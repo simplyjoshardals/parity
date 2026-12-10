@@ -155,9 +155,37 @@ Remove-Item Env:DATABASE_URL, Env:ALLOW_UNAUTHENTICATED_DEV
 
 Variables already set in the window win over `.env`, which is why this works without editing the file.
 
-`pnpm test:db` runs the database tests against `recon_suite` as the API's own login, so build it first
-(`pnpm db:suite --build-only`). They only read, or write inside a transaction that is rolled back, so
-the seed is left as it was. CI runs them after the drift check and before the 84 checks.
+`pnpm test:db` runs the database tests against `recon_suite` as the API's own login (and, for the
+worker tests, as the worker's: it needs `WORKER_DATABASE_URL` in `.env` and stops if it is missing),
+so build it first (`pnpm db:suite --build-only`). They only read, or write inside a transaction that
+is rolled back, except the worker heartbeat tests, which commit rows under unique ids and delete them
+again, so the seed is left as it was. CI runs them after the drift check and before the 84 checks.
+
+## Worker (T0.15)
+
+```bash
+docker compose up -d --wait db
+pnpm --filter @parity/worker start       # writes a heartbeat every 10 seconds; Ctrl+C stops it
+```
+
+| Variable              | Default | Meaning                                                                    |
+| --------------------- | ------- | -------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL` | none    | Required. The worker login (`recon_worker_login`). Not `DATABASE_URL`: that is the API's login, which may only read `worker_heartbeat`. |
+| `LOG_LEVEL`           | `info`  | The same variable and values as the API.                                   |
+
+- Look at the heartbeat, twice, more than 10 seconds apart: `last_seen_at` moves and `started_at` does not.
+  `docker compose exec db psql -U postgres -d recon -c "select worker_id, started_at, last_seen_at, details from worker_heartbeat"`
+- The first heartbeat must work. With a wrong password, a wrong login or the database stopped, the
+  worker logs one line with the reason (no password in it) and exits 1. Later failures are logged and
+  retried every 10 seconds, and it logs when they stop.
+- SIGTERM and SIGINT (Ctrl+C) stop it: it deletes its own row, so the API would show the worker as
+  down at once, and exits 0 within 5 seconds. A worker that crashes leaves its row, and the API shows
+  it as down after 30 seconds without a heartbeat.
+- Node cannot deliver SIGTERM on Windows, so `apps/worker/test/shutdown.db.test.ts` skips there and
+  runs in CI. Ctrl+C takes the same shutdown path.
+- The worker has no HTTP port yet, so no `/healthz`. The tests (`apps/worker/test`) need no database
+  except `shutdown.db.test.ts`; `pnpm test` runs the rest.
+- ADR: `docs/adr/0015-worker-heartbeat.md`.
 
 ## Layout
 
@@ -193,6 +221,7 @@ cp .env.example .env
 docker compose up -d --wait db
 pnpm db:suite --build-only
 pnpm db:suite --prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+pnpm test:db
 pnpm db:suite --tests-only
 ```
 

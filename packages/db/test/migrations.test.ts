@@ -80,7 +80,7 @@ const EXPECTED: readonly Entry[] = [
 
 /** The ```sql block under "### 4.x Migration NNNN" in DATA_MODEL.md. */
 function docBlock(number: string): string {
-  const doc = read("DATA_MODEL.md");
+  const doc = read("/docs/DATA_MODEL.md");
   const heading = new RegExp(`### 4\\.\\d+ Migration ${number}\\b`).exec(doc);
   if (!heading) throw new Error(`DATA_MODEL.md has no heading for migration ${number}`);
   const match = /```sql\n([\s\S]*?)\n```/.exec(doc.slice(heading.index));
