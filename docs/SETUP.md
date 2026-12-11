@@ -20,7 +20,7 @@ pnpm test
 | ------------------- | --------------------------------------------------------------------------- |
 | `pnpm -r typecheck` | `tsc --noEmit` in every workspace                                           |
 | `pnpm lint`         | ESLint across the repo, including the import boundary rules                 |
-| `pnpm test`         | Vitest: every package's tests and the boundary rules in `tools/lint`        |
+| `pnpm test`         | Vitest: every package's and spike's tests and the boundary rules in `tools/lint` |
 | `pnpm format`       | Prettier, write mode (`pnpm format:check` is the read-only check)           |
 | `pnpm db:verify`    | Role and privilege checks inside the running database container            |
 | `pnpm db:generate`  | Regenerate the Prisma client (run it after changing the schema)             |
@@ -187,10 +187,25 @@ pnpm --filter @parity/worker start       # writes a heartbeat every 10 seconds; 
   except `shutdown.db.test.ts`; `pnpm test` runs the rest.
 - ADR: `docs/adr/0015-worker-heartbeat.md`.
 
+## Spike 3 (T0b.1)
+
+```bash
+pnpm install                                   # a new workspace package: commit the lockfile change
+pnpm --filter @parity/spike-3 typecheck
+pnpm exec vitest run spikes/spike-3-fastify    # 53 tests, no port, no database
+```
+
+- Spike 3A (raw-body HMAC for Paystack webhooks) lives in `spikes/spike-3-fastify`. Its tests use
+  `inject()` and sign every delivery themselves with fake secrets: nothing here is a real Paystack
+  capture (that is T0b.6) and nothing reads an environment variable.
+- `pnpm test` at the root runs them too, so CI covers the spike with no workflow change.
+- What was proven, what was not, and the versions: `spikes/spike-3-fastify/RESULT.md`.
+- ADR: `docs/adr/0016-spike-3-fastify.md`.
+
 ## Layout
 
 `apps/web`, `apps/api`, `apps/worker`, `packages/{contracts,domain,application,db}` and
-`tools/lint`, plus `infra/postgres` for the database scripts, `.github/workflows` for CI and the root `Caddyfile` for the proxy. `packages/db` holds the Prisma schema
+`tools/lint` and `spikes/*` (architecture spikes, kept as evidence and never imported by an app), plus `infra/postgres` for the database scripts, `.github/workflows` for CI and the root `Caddyfile` for the proxy. `packages/db` holds the Prisma schema
 and config, the client factory and the connection check. `packages/contracts` holds the Zod schemas that the API and the web app share (money, problem details, pagination, records) and the error code table, which a test checks against `BACKEND_CONTRACT.md`. Shared tool versions live in the `catalog:` block of `pnpm-workspace.yaml`.
 See `docs/adr/0001-monorepo-tooling.md` for why.
 

@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - tools/*
+  - spikes/*
 
 # One place for every shared tool version. Packages say `catalog:` instead of a number,
 # so a version can never drift between workspaces. Versions are exact on purpose.
