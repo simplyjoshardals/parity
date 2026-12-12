@@ -8,65 +8,66 @@ datasource db {
   provider = "postgresql"
 }
 
-model User {
+// The four Better Auth tables in the shape the project's migrations give them (T0b.3, ADR 0016 3C):
+// the db-kit placeholder (20261204000025) plus 20261204000140_auth_real_tables, which is Better
+// Auth's generated schema with three deliberate differences: timestamptz, DEFAULT now() on
+// updatedAt, and no ON DELETE CASCADE. Model names are lowercase like packages/db/prisma/schema.prisma
+// (what `prisma db pull` prints), not the PascalCase of the generator. The tests build their tables
+// from those migration files, so this file is checked against the real migrations, not a copy.
+model user {
   id            String    @id
   name          String
-  email         String
+  email         String    @unique
   emailVerified Boolean   @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  sessions      Session[]
-  accounts      Account[]
-
-  @@unique([email])
-  @@map("user")
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @db.Timestamptz(6)
+  role          String    @default("VIEWER")
+  isActive      Boolean   @default(true)
+  account       account[]
+  session       session[]
 }
 
-model Session {
+model session {
   id        String   @id
-  expiresAt DateTime
-  token     String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  userId    String
+  token     String   @unique
+  expiresAt DateTime @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @db.Timestamptz(6)
   ipAddress String?
   userAgent String?
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      user     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@unique([token])
   @@index([userId])
-  @@map("session")
 }
 
-model Account {
+model account {
   id                    String    @id
-  accountId             String
-  providerId            String
   userId                String
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  providerId            String
+  accountId             String
+  password              String?
   accessToken           String?
   refreshToken          String?
   idToken               String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(6)
   scope                 String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdAt             DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @db.Timestamptz(6)
+  user                  user      @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([userId])
-  @@map("account")
 }
 
-model Verification {
+model verification {
   id         String   @id
   identifier String
   value      String
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  expiresAt  DateTime @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(6)
 
   @@index([identifier])
-  @@map("verification")
 }

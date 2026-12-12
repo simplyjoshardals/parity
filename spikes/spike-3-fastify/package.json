@@ -7,10 +7,11 @@
     "generate": "prisma generate",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
-    "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run test/auth.db.test.ts"
+    "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .db.test.ts --no-file-parallelism"
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "catalog:",
+    "@fastify/rate-limit": "catalog:",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
     "better-auth": "catalog:",

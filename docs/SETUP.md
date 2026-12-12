@@ -187,12 +187,12 @@ pnpm --filter @parity/worker start       # writes a heartbeat every 10 seconds; 
   except `shutdown.db.test.ts`; `pnpm test` runs the rest.
 - ADR: `docs/adr/0015-worker-heartbeat.md`.
 
-## Spike 3 (T0b.1, T0b.2)
+## Spike 3 (T0b.1 to T0b.3)
 
 ```bash
-pnpm install                                   # commit the lockfile change (3A and 3B both add to it)
+pnpm install                                   # commit the lockfile change (3A, 3B and 3C all add to it)
 pnpm --filter @parity/spike-3 typecheck
-pnpm exec vitest run spikes/spike-3-fastify    # 73 tests, no port, no database (10 more skip, see 3B)
+pnpm exec vitest run spikes/spike-3-fastify    # 120 tests, no port, no database (63 more skip, see 3B)
 ```
 
 - Spike 3A (raw-body HMAC for Paystack webhooks) lives in `spikes/spike-3-fastify`. Its tests use
@@ -213,20 +213,50 @@ docker compose up -d --wait db
 docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike3"   # once
 # In .env, uncomment SPIKE_3_DATABASE_URL (see .env.example), then:
 pnpm install                                   # also generates the spike's own Prisma client
-pnpm --filter @parity/spike-3 test:db          # 10 tests; they skip when the variable is unset
-# The tests leave the tables in place. Check sql/schema.sql against prisma/schema.prisma:
+pnpm --filter @parity/spike-3 test:db          # 63 tests in six files, run one file at a time; they skip when the variable is unset
+# The tests leave the tables in place. Check prisma/schema.prisma against them:
 pnpm --filter @parity/spike-3 exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 ```
 
-- Exit code 0 from `migrate diff` means the hand-written `sql/schema.sql` matches the schema that
-  Better Auth generated. Exit code 2 means they differ: read the output before changing either one.
-- `prisma/schema.prisma` is the output of Better Auth's own generator, committed. To regenerate it
-  (this overwrites the models, and the version must match `better-auth` in the catalog):
-  `cd spikes/spike-3-fastify && pnpm dlx auth@1.7.30 generate --config src/auth-cli-config.ts --output prisma/schema.prisma -y`.
+- Since 3C the tables are built by the project's own migrations (the placeholder, 0003 and
+  `20261204000140_auth_real_tables`), not by a hand-written `sql/schema.sql`, which was removed. Exit code 0
+  from `migrate diff` means `prisma/schema.prisma` matches the tables those migrations make. Exit code 2
+  means they differ: read the output before changing either one.
+- `prisma/schema.prisma` is Better Auth's generated schema with three deliberate differences (3C):
+  `timestamptz`, `DEFAULT now()` on `updatedAt`, no `ON DELETE CASCADE`, and lowercase model names. To
+  compare it with the generator's own output (the version must match `better-auth` in the catalog),
+  print that to a scratch file and diff by hand, and never overwrite the committed one:
+  `cd spikes/spike-3-fastify && cp prisma/schema.prisma /tmp/gen.prisma && pnpm dlx auth@1.7.30 generate --config src/auth-cli-config.ts --output /tmp/gen.prisma -y`.
   The generator package is `auth`. The older `@better-auth/cli` is still on the 1.4 line.
-- The 3B database tests are not part of CI: the `database` job runs only the `packages/db` tests.
-- Nothing in `packages/db`, its migrations or `db-kit` changed, so `pnpm db:suite` is unaffected.
-  T0b.3 replaces the placeholder auth migration.
+- The six database files share one database and each drops and rebuilds the four auth tables, so
+  `test:db` runs them one file at a time (`--no-file-parallelism`). Run in parallel they fail with
+  `42P01`, `42P07` and `23505`. The root `pnpm test` does not read `.env`, so it skips them; do not
+  export `SPIKE_3_DATABASE_URL` in your shell before running it.
+- The database tests are not part of CI: the `database` job runs only the `packages/db` tests.
+
+### 3C: roles, base path, rate limit (T0b.3)
+
+3C adds `@fastify/rate-limit` (a catalog pin) and a migration, so it touches `packages/db`.
+
+```bash
+pnpm install                                   # new dependency; regenerates both Prisma clients; commit pnpm-lock.yaml
+pnpm typecheck
+pnpm test                                      # includes the new migration checks in packages/db
+pnpm --filter @parity/spike-3 test:db          # 63 tests; needs recon_spike3 as above
+docker compose up -d --wait db
+pnpm db:migrate                                # applies 20261204000140_auth_real_tables to the dev database
+pnpm --filter @parity/db exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+pnpm db:suite                                  # must still report 84 passed
+```
+
+- `pnpm db:migrate` is the only command that changes a database you keep. The migration only adds
+  columns and indexes (with defaults, so existing rows are filled), and it is safe to run on a dev
+  database that already holds users.
+- `migrate diff` must exit 0 (No difference detected). If it prints changes for `session`, `account` or
+  `verification`, send me the output.
+- Better Auth's own rate limiter is off (`createAuth` sets it); the limit on `/api/auth/*` is
+  `@fastify/rate-limit` (`src/rate-limit.ts`, 5 strict and 60 relaxed per minute per address, placeholders).
+- What was proven, what was not, and the measured behaviour: `spikes/spike-3-fastify/RESULT.md` (3C).
 
 ## Layout
 

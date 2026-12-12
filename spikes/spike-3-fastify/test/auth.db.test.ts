@@ -127,7 +127,8 @@ describe.skipIf(databaseUrl === undefined)("Better Auth in Fastify (scenario 3, 
     const response = await me(cookie);
     expect(response.statusCode).toBe(200);
     const body = response.json<Record<string, unknown>>();
-    expect(Object.keys(body).sort()).toEqual(["email", "id", "name"]);
+    // 3C added the role: it is what the page needs to hide buttons. Still no token, no hash.
+    expect(Object.keys(body).sort()).toEqual(["email", "id", "name", "role"]);
     expect(body["email"]).toBe(USER.email);
     expect(body["name"]).toBe(USER.name);
 

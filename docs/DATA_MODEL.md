@@ -9,7 +9,7 @@ The schema in this document is not just written, it was **executed**. Every migr
 What that does **not** prove:
 
 - It ran on PostgreSQL 16, not the 17 or newer recommended in ARCHITECTURE.md. It has since passed 84 of 84 on PostgreSQL 17, built through Prisma migrations (T0.4, 4 Dec 2026).
-- The Better Auth tables were **stubbed** (`user`, `session`, `account`, `verification`) with the column names I expect Better Auth to generate. Re-check names after you run its CLI (section 10).
+- The Better Auth tables were **stubbed** (`user`, `session`, `account`, `verification`) with the column names I expect Better Auth to generate. Checked in Spike 3C (T0b.3) against the generator's own output: `user` matched, and `session`, `account` and `verification` lacked columns that migration `20261204000140_auth_real_tables` now adds (section 8.1 and section 10).
 - Prisma was not involved in this original run. How Prisma 7 handles the custom SQL parts was verified later, in T0.4 (section 8.2).
 - Query timings are indicative, from a sandbox, not benchmarks.
 
@@ -1049,7 +1049,7 @@ Other indexes exist for assignee queues, per-run matches, parked refunds (`provi
 | --- | --- | --- |
 | 0001_roles_and_extensions | superuser or infrastructure, once | roles, `pgcrypto`, schema privileges |
 | 0002_enums | owner | enumerated types |
-| (Prisma/Better Auth) | owner | generated `user`, `session`, `account`, `verification` plus `role`, `isActive`. Until Spike 3 a placeholder migration built from the kit's test stub stands in (ADR 0004) |
+| (Prisma/Better Auth) | owner | `user`, `session`, `account`, `verification` plus `role`, `isActive`. The Prisma migrations hold the kit's test stub as `20261204000025_auth_placeholder` (ADR 0004), and Spike 3C's follow-up `20261204000140_auth_real_tables` (project-authored, applied after 0013) alters it into Better Auth's generated shape: the missing `session`, `account` and `verification` columns and three indexes, in `timestamptz`, with `DEFAULT now()` on `createdAt` and `updatedAt` and no `ON DELETE CASCADE` (ADR 0016, part 3C). The kit's own files are unchanged |
 | 0003_auth_constraints | owner | role CHECK on `user` |
 | 0004_reference_tables | owner | accounts, rulesets, runs |
 | 0005_ingestion_tables | owner | imports, events, provider transactions |
@@ -1376,7 +1376,7 @@ This system is single-tenant and every analyst legitimately sees every exception
 
 | Item | Why it matters | Where to settle it |
 | --- | --- | --- |
-| Better Auth's generated table and column names (this model assumes `user`, `session`, `account`, `verification`, camelCase columns, plus `role` and `isActive`) | Migrations 0003 and 0012 and the seed reference them | Spike 3, scenario 3: run the CLI, then diff against the stub |
+| ~~Better Auth's generated table and column names~~ (assumed `user`, `session`, `account`, `verification`, camelCase columns, plus `role` and `isActive`) | Migrations 0003 and 0012 and the seed reference them | Settled in Spike 3C (T0b.3): names match, `role` and `isActive` are additional fields, and the stub lacked columns that `20261204000140_auth_real_tables` adds. Migration 0003's CHECK and the 0012 grants hold on the real tables (RESULT.md, 3C) |
 | Prisma 7 support for partial unique indexes, CHECK constraints, generated columns and composite foreign keys | Decides which parts must stay custom SQL | First migration, with `prisma migrate diff` in CI |
 | Runtime privileges pg-boss needs for the API (send-only) and worker | The grants in 0012 cover only our tables, not the `pgboss` schema | Spike 2, scenario 7 |
 | Re-run the whole suite on the pinned PostgreSQL (17 or newer) | Tested here on 16.15; **done in T0.4: 84 of 84 on PostgreSQL 17** | Closed |

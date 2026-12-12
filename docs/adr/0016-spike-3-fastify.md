@@ -1,6 +1,6 @@
 # ADR 0016: Spike 3, Fastify API, raw-body webhooks and cross-process auth
 
-Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Parts 3C to 3F add their own sections.
+Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Parts 3D to 3F add their own sections.
 
 Evidence and test mapping: `spikes/spike-3-fastify/RESULT.md`.
 
@@ -102,7 +102,8 @@ schemes. Reading secrets from the environment: `PAYSTACK_WEBHOOK_SIGNING_SECRETS
    is the output of `auth@1.7.30 generate`. `sql/schema.sql` is written from it in the form Prisma
    prints, because the schema engine could not run where it was written. The check is `prisma
    migrate diff --exit-code` after the tests (docs/SETUP.md). Until it has exited 0, the SQL is
-   unverified.
+   unverified. (3C removed `sql/schema.sql`: the tests now build their tables from the project's
+   migrations, so the hand-written copy no longer exists. Decision 1 of 3C.)
 4. **Pins** (all exact, in the `catalog:`): `better-auth` 1.7.30 and `@better-auth/prisma-adapter`
    1.7.30, the stable line, with the Prisma pins from ADR 0003 unchanged. The adapter accepts
    `prisma ^7`. No dependency of either package has an install script, so `allowBuilds` did not change.
@@ -147,6 +148,74 @@ change, password reset and email verification (off in this configuration).
   not run those 10: the `database` job only runs `packages/db`. Wiring them in needs a decision about
   creating `recon_spike3` in CI, which this slice does not take.
 - The spike's `postinstall` runs `prisma generate`, so a fresh install builds a second Prisma client.
-- Open for T0b.3: the generated tables differ from the stub, and the generated model names are PascalCase
-  where the project's `schema.prisma` has lowercase ones (RESULT.md, "For T0b.3").
+- Open for T0b.3 (closed in 3C): the generated tables differ from the stub, and the generated model names
+  are PascalCase where the project's `schema.prisma` has lowercase ones (RESULT.md, "For T0b.3").
 - Open for T0b.14: see RESULT.md, "For T0b.14 (3B)".
+
+## 3C. Roles, base path, rate limit (T0b.3)
+
+### Decisions
+
+1. **The spike builds its tables from the project's migrations.** `test/db-setup.ts` runs the
+   placeholder (`20261204000025`), 0003's CHECK and the new follow-up, minus the `SET ROLE` wrapper
+   (the spike connects as a superuser to a database without that role). `sql/schema.sql` is deleted and
+   `prisma/schema.prisma` now holds the project's four models, lowercase, as `db pull` prints them. The
+   spike and the project cannot drift, and every database test proves Better Auth works against the
+   migrated shape, not a copy.
+2. **The follow-up migration alters in place** (`20261204000140_auth_real_tables`, project-authored,
+   after the last kit migration). Dropping and recreating the tables would lose the foreign keys of 0004
+   to 0013 and the grants of 0012. The placeholder is applied and pinned by the tests, so it stays. The
+   kit's files are unchanged, and `migrations.test.ts` lists the new folder apart, because no kit file
+   mirrors it, and checks what it must and must not contain.
+3. **Three deliberate differences from the generator's output**: `timestamptz` (every other timestamp is),
+   `DEFAULT now()` on `createdAt` and `updatedAt` (the db-kit suite inserts a user without `updatedAt`, and
+   a plain `NOT NULL` would fail all 84 checks), and no `ON DELETE CASCADE` (users are deactivated,
+   never deleted, and `recon_api` has no DELETE on `"user"`). Better Auth writes both timestamps itself,
+   so the defaults are only a safety net.
+4. **`role` and `isActive` are additional user fields with `input: false`, enforced by project code.**
+   `authorize` (`src/access.ts`) is pure and fails closed; a `session.create.before` hook refuses
+   sign-in for a deactivated user after the password check; deleting the user's sessions revokes old
+   cookies. The admin plugin was measured and rejected (RESULT.md 3C, answer 1).
+5. **Sign-up is switched off by an option, and users are created by an admin route.** `disableSignUp`
+   blocks the public route and the server-side `signUpEmail`; the admin route uses the context's internal
+   adapter. T1.1 sets the option. It is an internal API, so the test pins it for upgrades.
+6. **The base path stays `/api/auth`.** It can move (tested under `/api/v1/auth`), and the plugin refuses
+   to start when its path and the library's differ, but moving it buys nothing and the contract is
+   unchanged.
+7. **The body stays re-serialised.** The differences are limited to `-0` and overflowing numbers, which no
+   endpoint in use takes; the raw-bytes alternative would give up Fastify's guards on these routes.
+   Fastify's own body errors are listed for T0b.5 and T1.3 to map.
+8. **Rate limiting is `@fastify/rate-limit` 11.3.0, and Better Auth's limiter is switched off.** Its
+   limiter keys on `X-Forwarded-For` only, so a changed header escapes it and callers without one share a
+   bucket; its 429 has the wrong shape; and it is on in production only. The project's limiter counts
+   `request.ip`, answers `RATE_LIMITED` with `Retry-After`, and is registered on the catch-all only.
+9. **The limiter fails closed on the path.** Only `/get-session` and `/sign-out` are relaxed; every other
+   path, including an unknown one, is strict, and the path is read the way the bridge reads it, so a dot
+   segment cannot hide an endpoint. The figures (5 and 60 a minute per address) are placeholders for T1.4.
+10. **`/api/v1/me` now also returns `role`** (3B returned `id`, `name` and `email`). Still no token. The
+    second spike route, `/api/v1/spike/admin-only`, exists only to show the role check and is not a
+    contract route.
+11. **The spike's database tests became six files**, run by `test:db` as `.db.test.ts`, one file at a time
+    (`--no-file-parallelism`), because they share one database and each rebuilds the same tables. They still
+    skip themselves unless `SPIKE_3_DATABASE_URL` is set.
+
+### Not in 3C
+
+The proxy: `trustProxy` set to the real address or hop count (T0b.6; tested only that `true` makes the
+header count). More than one API process (the counters are in memory). A limit per account, a lockout, and the
+real figures (T1.4). Whether `get-session` stays reachable (T1.1). Anything Prisma runs in this
+environment: `migrate deploy`, `migrate diff` and the 84 checks, which only run on your machine
+(docs/SETUP.md, "3C"). The Origin check from 3B, which is still open.
+
+### Consequences
+
+- `pnpm-lock.yaml` changes again and must be committed. `pnpm-workspace.yaml` gains one catalog entry,
+  `@fastify/rate-limit` 11.3.0 (no install script in it or its three dependencies).
+- `pnpm test` runs 120 spike tests with no database (47 new) and lists 63 more as skipped (53 new). CI does
+  not run those: the `database` job only runs `packages/db`. `packages/db/test/migrations.test.ts` gains
+  six checks that do run in CI.
+- `packages/db/prisma/schema.prisma` gains the new columns and three `@@index` lines, and no model. Prisma
+  regenerates its client on `pnpm install`.
+- A dev database that already ran the placeholder just gets one more migration (`pnpm db:migrate`). Rows
+  are kept and the new columns are filled by their defaults.
+- Open for T0b.14: the ARCHITECTURE.md changes listed in RESULT.md, "For T0b.14 (3C)".

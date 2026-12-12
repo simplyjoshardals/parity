@@ -39,7 +39,10 @@ DATA_MODEL 8.2 had described the opposite order (model first), so the two docume
    `recon_owner`, and the schema dump is identical to the kit's own build (2,681 lines).
 5. **Placeholder auth tables (D1).** Migration 0003 and later foreign keys need a `user` table, but
    Better Auth's real tables arrive with Spike 3 (T0b.3). A migration holding the kit's test stub
-   stands in. It is labelled TEMPORARY, and T0b.3 replaces it through a follow-up migration.
+   stands in. It is labelled TEMPORARY, and T0b.3 replaces it through a follow-up migration. Done in
+   T0b.3: `20261204000140_auth_real_tables` alters the placeholder's tables in place (the placeholder
+   stays untouched, because it is applied). It is project-authored, so it is not a db-kit mirror
+   and `migrations.test.ts` lists it apart (ADR 0016, part 3C).
 6. **The kit lives in the repo (D3)** as `db-kit/`, because T0.5 runs the suite in CI. Three copies
    of the schema SQL now exist (DATA_MODEL.md, `db-kit/`, the Prisma migrations). Tests in
    `packages/db/test/migrations.test.ts` keep them identical. The Prisma migrations are the source
@@ -92,4 +95,6 @@ DATA_MODEL 8.2 had described the opposite order (model first), so the two docume
   add checks is open (DATA_MODEL.md section 9).
 - `pnpm db:suite` runs the suite through `docker compose exec`. Updated in T0.5: CI needs no variant,
   because it starts the Compose database and runs this same command (ADR 0005).
-- When Spike 3 replaces the placeholder, `pnpm db:suite` must still report 84 passed.
+- When Spike 3 replaces the placeholder, `pnpm db:suite` must still report 84 passed. (T0b.3 keeps
+  `DEFAULT now()` on `updatedAt` so the suite's fixture insert still works. The run is yours: see
+  docs/SETUP.md, "3C".)

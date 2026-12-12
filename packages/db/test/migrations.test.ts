@@ -78,6 +78,12 @@ const EXPECTED: readonly Entry[] = [
   },
 ];
 
+/**
+ * Migrations the project wrote itself, which no kit file mirrors. They are not compared with the kit
+ * or DATA_MODEL.md, so they are listed apart and checked by what they must and must not do.
+ */
+const PROJECT_MIGRATIONS: readonly string[] = ["20261204000140_auth_real_tables"];
+
 /** The ```sql block under "### 4.x Migration NNNN" in DATA_MODEL.md. */
 function docBlock(number: string): string {
   const doc = read("/docs/DATA_MODEL.md");
@@ -97,7 +103,9 @@ describe("migration folders", () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-    expect(folders).toEqual(EXPECTED.map((entry) => entry.folder));
+    expect(folders).toEqual(
+      [...EXPECTED.map((entry) => entry.folder), ...PROJECT_MIGRATIONS].sort(),
+    );
   });
 
   it("declare PostgreSQL in migration_lock.toml", () => {
@@ -142,6 +150,74 @@ describe("the auth placeholder", () => {
   it("creates the four Better Auth tables migration 0003 and later foreign keys rely on", () => {
     for (const table of ['"user"', "session", "account", "verification"]) {
       expect(text).toContain(`CREATE TABLE ${table}`);
+    }
+  });
+});
+
+describe("the real auth tables (T0b.3, ADR 0016 part 3C)", () => {
+  const folder = "20261204000140_auth_real_tables";
+  const text = read(`packages/db/prisma/migrations/${folder}/migration.sql`);
+  /** The SQL without comment lines, so a comment can never satisfy or break a check. */
+  const sql = text
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+
+  it("runs as recon_owner and puts the session back afterwards", () => {
+    expect(sql.trim().startsWith("SET ROLE recon_owner;")).toBe(true);
+    expect(sql.trim().endsWith("RESET ROLE;")).toBe(true);
+  });
+
+  it("sorts after the placeholder it replaces and after the last kit migration, so an applied database just gets one more", () => {
+    const names = [...EXPECTED.map((entry) => entry.folder), folder];
+    expect([...names].sort()).toEqual(names);
+    expect(names.indexOf(folder)).toBeGreaterThan(names.indexOf("20261204000025_auth_placeholder"));
+    expect(names.at(-1)).toBe(folder);
+  });
+
+  it("only alters and indexes: it never drops or recreates a table, which would lose the foreign keys of 0004 to 0013 and the grants of 0012", () => {
+    expect(sql).not.toMatch(/\bDROP\b/i);
+    expect(sql).not.toMatch(/\bCREATE\s+TABLE\b/i);
+    expect(sql).not.toMatch(/\bGRANT\b|\bREVOKE\b/i);
+    expect(sql).not.toMatch(/\bCASCADE\b/i);
+  });
+
+  it("adds the columns the generator prints and the stub lacks, as timestamptz with a default", () => {
+    const added: Readonly<Record<string, readonly string[]>> = {
+      session: ["createdAt", "updatedAt", "ipAddress", "userAgent"],
+      account: [
+        "accessToken",
+        "refreshToken",
+        "idToken",
+        "accessTokenExpiresAt",
+        "refreshTokenExpiresAt",
+        "scope",
+        "createdAt",
+        "updatedAt",
+      ],
+      verification: ["createdAt", "updatedAt"],
+    };
+    for (const [table, names] of Object.entries(added)) {
+      const block = new RegExp(`ALTER TABLE ${table}\\b([\\s\\S]*?);`).exec(sql)?.[1] ?? "";
+      for (const name of names) {
+        expect(block, `${table}.${name}`).toMatch(new RegExp(`ADD COLUMN "?${name}"? `));
+      }
+    }
+    expect(sql).not.toMatch(/timestamp(?!tz)\b/i);
+    expect(sql.match(/timestamptz NOT NULL DEFAULT now\(\)/g)).toHaveLength(6); // createdAt and updatedAt on three tables
+  });
+
+  it("does not touch the user table: role and isActive were already in the stub", () => {
+    expect(sql).not.toMatch(/ALTER TABLE "?user"?/i);
+  });
+
+  it("creates the three indexes the generator asks for, under the names Prisma derives", () => {
+    for (const name of [
+      "session_userId_idx",
+      "account_userId_idx",
+      "verification_identifier_idx",
+    ]) {
+      expect(sql).toContain(`CREATE INDEX "${name}"`);
     }
   });
 });

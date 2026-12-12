@@ -7,7 +7,7 @@ Spike code is evidence. It is never imported by an app (`docs/BUILD_PLAN.md`, se
 | ---- | ----- | --------- | ------------------------ |
 | 3A   | T0b.1 | 1, 2      | **Passed** (11 Dec 2026) |
 | 3B   | T0b.2 | 3 (core)  | **Passed** (12 Dec 2026) |
-| 3C   | T0b.3 | 3 (rest)  | Not started              |
+| 3C   | T0b.3 | 3 (rest)  | **Passed** (12 Dec 2026)   |
 | 3D   | T0b.4 | 4, 5      | Not started              |
 | 3E   | T0b.5 | 6, 7, 8   | Not started              |
 | 3F   | T0b.6 | 9, 10     | Not started              |
@@ -176,18 +176,19 @@ engine binary (it does not use the engine) and `prisma migrate diff` did not run
   `Sec-Fetch-*` variants under test only) was accepted by sign-in and sign-out. The cause was not found, and it may be the bridge, the configuration or the
   library. Do not rely on it until T0b.4. The session cookie is `SameSite=Lax`, which already keeps it
   off a cross-site POST in a browser.
-- **`sql/schema.sql` equals the generated schema.** It is written by hand in the form Prisma prints.
-  The check is the `migrate diff` command in `docs/SETUP.md`, and it has not run.
+- **`sql/schema.sql` equals the generated schema.** It was written by hand in the form Prisma prints.
+  (3C removed the file: the tests now build their tables from the project's migrations, so there is
+  no second copy to drift. The `migrate diff` check in `docs/SETUP.md` still applies.)
 - **A real HTTP server.** Everything uses `inject()`. No port, no Caddy, no browser (T0b.4).
 - **Node 24 and PostgreSQL 17**, and anything under load: two sign-ins at once, a burst of failures.
-- **Roles, `isActive`, the base path, rate limiting** (T0b.3), **`Secure` cookies and `trustProxy`**
-  (T0b.6). **Password change and reset**, and email verification, which is off, so an unverified user
+- **Roles, `isActive`, the base path, rate limiting** (answered in 3C), **`Secure` cookies and
+  `trustProxy`** (T0b.6). **Password change and reset**, and email verification, which is off, so an unverified user
   can sign in.
 - **The re-serialised body.** The catch-all gives `auth.handler` `JSON.stringify` of the parsed body.
   It works for these endpoints (key order and spacing do not matter to them). Whether it is safe for
-  every endpoint is T0b.3's question.
+  every endpoint was T0b.3's question (answered in 3C).
 
-### For T0b.3
+### For T0b.3 (answered in 3C, which supersedes this section)
 
 The generated tables against the db-kit stub in the placeholder migration (the stub's `user` also has
 `role` and `isActive`, which the generator does not produce until they are declared as additional
@@ -220,3 +221,174 @@ have no column to write the new fields to. `spikes/spike-3-fastify/prisma/schema
 - BACKEND_CONTRACT.md: the `/api/auth/*` row lists sign-in, sign-out and password change. The library
   also serves `GET /api/auth/get-session`, and T1.1 should decide whether it stays reachable.
 - BUILD_PLAN T1.1: copy `src/fetch-bridge.ts` and `src/auth-plugin.ts` into `apps/api`, not import them.
+
+## 3C. Roles, base path, rate limit (T0b.3)
+
+**Questions.** How to store and enforce `role` and `isActive`. Whether the base path can move. How the
+body reaches `auth.handler` after Fastify parsed it. Better Auth's rate limiting against
+`@fastify/rate-limit`. How the generated columns compare with the db-kit stub. And the migration that
+replaces the placeholder.
+
+**Result.** Each is answered by a test, and the migration is written. Confirmed on your machine
+(12 Dec 2026): `pnpm --filter @parity/spike-3 test:db` (63 passed, one file at a time), `pnpm db:migrate`,
+both `migrate diff` commands (No difference detected) and `pnpm db:suite` (84 passed). In the author's scratch install
+(Node 22.23.5, PostgreSQL 16.16): 47 new tests with no database (`access`, `rate-limit`, `base-path`,
+`body-reserialisation`) and 53 new database tests (`auth.roles`, `auth.limits`, `auth.body`,
+`auth.basepath`, `auth.tables`), all passing, with every key test also checked to fail when the code it
+guards is broken. Not run by the author, because the tools could not run there: `prisma migrate
+deploy`, `prisma migrate diff`, `pnpm db:suite` (84 passed, since confirmed by you), Node 24, PostgreSQL 17, and the existing
+`packages/db` tests that need files outside the snapshot (see "What 3C does not prove").
+
+### Versions (3C)
+
+One new pin: `@fastify/rate-limit` **11.3.0** (published 20 Nov 2026, 22 days before use, over the 14
+day rule). Its dependencies resolved to `@lukeed/ms` 2.0.2, `ip-address` 10.7.7 and `toad-cache` 3.7.4,
+and none of the four has an install script. Everything else is unchanged. The scratch install used
+npm, which resolved `better-call` to 1.4.9 where 3B recorded 1.4.6 under pnpm: your lockfile decides,
+and no test depends on it.
+
+### Answers
+
+**1. Storing and enforcing `role` and `isActive`.** Both are ordinary additional user fields
+(`user.additionalFields`, `input: false`), stored in the columns the stub already had, under
+migration 0003's CHECK. They are enforced by the project's own code, in three places:
+
+| Where | What | Test |
+| --- | --- | --- |
+| Sign-in | a `session.create.before` database hook refuses a deactivated user with 403 `ACCOUNT_DEACTIVATED`. It runs after the password check, so a wrong password or an unknown email still answers 401 | `auth.roles`, "sign-in with the right password is refused" and "a wrong password" |
+| Every request | `authorize(session, minimum)` (`src/access.ts`) reads `isActive` and `role` from the session's user: no session is 401, `isActive` not exactly `true` is 403 `ACCOUNT_DEACTIVATED`, a role below the minimum is 403 `FORBIDDEN`. It fails closed on a missing or malformed value | `access.test.ts`, `auth.roles` |
+| Deactivation | deleting the user's `session` rows (the API login may: DELETE on `session`) turns an old cookie into a 401 | `auth.roles` |
+
+Measured facts behind it:
+
+- **Better Auth does not stop a deactivated user.** Without the hook, sign-in worked, and an old
+  cookie still returned the session with `isActive: false`. The per-request check is what produces
+  the 403, and it only works while `session.cookieCache` stays off (3B, finding 3).
+- **`input: false` protects the value but not always loudly.** Sign-up ignores `role` and `isActive` in
+  the body. `update-user` refuses a truthy value with 400 `FIELD_NOT_ALLOWED`, but drops a falsy
+  `isActive: false` silently (400 `No fields to update` alone, 200 next to an allowed field). The
+  stored value never changed in any case.
+- **The admin plugin was rejected.** The generator, run with `admin()`, adds `role String?` (nullable,
+  no default), `banned Boolean? @default(false)`, `banReason`, `banExpires` to `user` and
+  `impersonatedBy` to `session`. That is a second off-switch beside `isActive`, a nullable role beside a
+  NOT NULL CHECKed one, and its default roles are not the project's three.
+- **`disableSignUp: true` also blocks the server-side `auth.api.signUpEmail`.** An admin creates users
+  with `auth.$context.internalAdapter.createUser(user, { method: "admin" })`, `linkAccount` and
+  `$context.password.hash` (tested, with a role). That is the library's internal adapter, not a
+  documented API, and `createUser`'s second argument is new in 1.7: the test pins it, and T1.x should
+  re-check it on any upgrade.
+- **`get-session` returns `role` and `isActive`** to the browser. Harmless for the user's own, but it
+  adds weight to the open question of whether that route stays reachable (3B, "For T0b.14").
+
+**2. The base path can move.** `basePath: "/api/v1/auth"` with the catch-all mounted there signs up,
+signs in, reads the session and signs out. The cookie's `Path` stays `/`, so `/api/v1/me` still gets it.
+The old path answers 404 from Fastify. The plugin refuses to start when its path differs from the one
+Better Auth was created with (without that, every request gets a 404 that looks like a routing bug).
+`baseURL` stays a bare origin. **Recommendation: do not move it.** The contract says `/api/auth/*`,
+Caddy's `/api/*` rule covers both, and moving buys nothing. The contract is unchanged.
+
+**3. The body.** The bridge gives `auth.handler` `JSON.stringify(request.body)`.
+
+- What it changes (`body-reserialisation.test.ts`): whitespace, escapes (`\u00e9` becomes the
+  character), `1.50` becomes `1.5`, duplicate keys keep the last (as Better Auth's own parse would), key
+  order is kept. Only two things change the parsed value: `-0` loses its sign and a number that
+  overflows (`1e400`) becomes `null`. No field of the endpoints in use is a number.
+- What never arrives (`auth.body`): Fastify answers first, in Fastify's shape, not problem+json: an
+  empty body with a JSON content type (400 `FST_ERR_CTP_EMPTY_JSON_BODY`), invalid JSON, a `__proto__`
+  key (both 400 `FST_ERR_CTP_INVALID_JSON_BODY`), a form-encoded body (415, which Better Auth would
+  accept), and a body over 1 MiB (413). T0b.5 and T1.3 map these to the contract's codes. The
+  contract says invalid JSON is 422 `VALIDATION_FAILED`; today it is Fastify's 400.
+- **Decision: keep re-serialising.** The alternative (a scoped `Buffer` parser that hands the exact
+  bytes through) was not built. It would give up Fastify's prototype-poisoning guard and size limit
+  on these routes to fix a difference no endpoint in use is exposed to.
+
+**4. Rate limiting: `@fastify/rate-limit`, with Better Auth's own limiter off.** Measured faults of
+Better Auth's limiter behind the bridge (`auth.limits`, part 1):
+
+- It keys on `X-Forwarded-For` only, because the bridge never gives it the socket address. Changing
+  that header escaped a limit of 3 (eight failures, all 401), and callers with no header shared one
+  bucket whatever their address.
+- It answers `{ "message": "Too many requests. Please try again later." }` with `X-Retry-After`, not
+  the contract's `RATE_LIMITED` with `Retry-After`.
+- Its default is on in production and off elsewhere (one-off run with `NODE_ENV=production`: three
+  sign-ins, then 429). `createAuth` therefore sets it off explicitly, so production does not run two.
+
+The project's limiter (`src/rate-limit.ts`, registered on the catch-all only):
+
+- Counts `request.ip`, which follows `trustProxy` and nothing else. With it off, a rotating
+  `X-Forwarded-For` does not escape (`rate-limit.test.ts`, `auth.limits` part 2). **With
+  `trustProxy: true` it does escape** (tested, to document it): T0b.6 must name the proxy, not trust
+  everyone.
+- Answers 429 `{ code: "RATE_LIMITED", retryAfterSeconds }` with a `Retry-After` header.
+- **Fails closed on the path.** One catch-all serves every endpoint, so only `/get-session` and
+  `/sign-out` get the relaxed rule and everything else, including an endpoint nobody listed, gets the
+  strict one. The path is read as the bridge reads it, because `/api/auth/./sign-in/email` reaches
+  sign-in (measured). A trailing slash, a double slash, `%65mail` and `Sign-In` all got 404 from the
+  library, so they are not bypasses.
+- Strict endpoints share one budget per address, and a successful sign-in counts too (tested as a
+  trade-off). The figures (5 and 60 per minute) are placeholders: T1.4 sets them.
+
+**5. Generated columns against the stub.** The generator, with `role` and `isActive` declared,
+prints exactly the 9, 8, 13 and 6 columns that `auth.tables.db.test.ts` lists for `user`, `session`,
+`account` and `verification`; the only change from 3B's output is `role String @default("VIEWER")` and
+`isActive Boolean @default(true)`. Against the stub, `user` has nothing missing. The differences are
+those listed under "For T0b.3" above (`session`, `account`, `verification` lack the columns there, plus
+timestamp type, cascade and PascalCase).
+
+### The migration
+
+`packages/db/prisma/migrations/20261204000140_auth_real_tables` alters the placeholder tables in place,
+after every kit migration. It must not drop and recreate them (0004 to 0013 hold foreign keys to
+`"user"(id)`, and 0012 the grants). It is Better Auth's generated schema with three deliberate
+differences: `timestamptz` instead of `timestamp(3)`, `DEFAULT now()` kept on `updatedAt` (the db-kit
+suite inserts a user without it, and a plain `NOT NULL` would fail all 84), and no `ON DELETE CASCADE`
+(users are deactivated, never deleted; the other foreign keys in DATA_MODEL.md are RESTRICT; `recon_api`
+has no DELETE on `"user"`). The placeholder migration is left untouched, because it is applied and the tests pin its
+content. The spike's tests now build their tables from the placeholder, 0003 and this migration, so
+the spike and the project cannot disagree.
+
+Run by the author on PostgreSQL 16 with the real roles from 0001 (plain `psql`, not Prisma): a stub
+database holding a user, a session, an account, a verification and a foreign key to the user;
+the migration applied over it; every row kept, new columns backfilled, the foreign key and the table
+owner (`recon_owner`) unchanged. As the suite's roles: `recon_readonly` still cannot read `account` or
+`SELECT *` from `"user"`, and gets only its listed columns; `recon_worker` cannot update `"user"` or
+read `account."accessToken"`; `recon_api` can write the new columns and still cannot DELETE a user; the
+role CHECK still rejects `SUPERUSER`; the suite's fixture insert (no `updatedAt`) still works.
+
+### What 3C does not prove
+
+- **Anything Prisma runs** (since confirmed on your machine: `migrate deploy`, both `migrate diff`
+  commands, `pnpm db:suite` at 84 passed). The snapshot lacked db-kit 0002, 0004 to 0011 and 0013, so even the plain-SQL check above
+  covered the auth tables only, not the whole suite.
+- **`packages/db/test/schema.test.ts`** is not in the snapshot. The schema gains three plain
+  `@@index` lines and no model, so counts of tables and partial indexes hold, but a test that counts
+  every index would notice.
+- **The proxy.** `trustProxy` set to the right address or hop count behind Caddy (T0b.6), and the real
+  client address in a browser flow (T0b.4).
+- **More than one API process.** The limiter's counters are in memory (ARCHITECTURE.md accepts one
+  process). Nothing here limits per account or locks one out: five guesses a minute per address is the
+  only limit.
+- **Figures.** Neither limit is tuned; see answer 4.
+- **The Origin check** (3B), **Node 24**, **PostgreSQL 17**, **a real HTTP server**.
+- **Password reset and change.** Neither is enabled; if they are, the strict rule already covers them
+  because it is the default.
+
+### For T1.x
+
+- T1.1: set `disableSignUp`, create users through the internal adapter, decide whether `get-session`
+  stays reachable, and read `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`.
+- T1.3: `authorize` is the model for the per-route role check; deactivating a user must also delete
+  that user's sessions; map the Fastify body errors in answer 3.
+- T1.4: set the real figures and decide whether sign-in also needs a per-account limit.
+
+### For T0b.14 (3C)
+
+Status: ready to apply. T0b.14 should make these edits and close the items.
+
+- ARCHITECTURE.md section 3.4: roles are additional fields enforced by project code (not the admin
+  plugin); `@fastify/rate-limit` 11.3.0 on the auth catch-all with Better Auth's limiter off; the base
+  path stays `/api/auth`; the body is re-serialised; the limiter must read `request.ip` and never
+  `X-Forwarded-For` directly.
+- ARCHITECTURE.md section 10: "Better Auth roles, base path, rate limits" can move to verified by the 3C
+  tests, with "the proxy and the figures" still open for T0b.6 and T1.4.
+- DATA_MODEL.md (done in T0b.3): section 8.1 and the stub notes now say the placeholder is replaced.

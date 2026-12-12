@@ -1,7 +1,9 @@
 // Spike 3B (T0b.2): the Better Auth instance. A factory, so nothing here reads the environment or
 // opens a connection by itself: the caller passes the Prisma client, the secret and the public URL.
 import { prismaAdapter } from "@better-auth/prisma-adapter";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError } from "better-auth/api";
+import { ACCOUNT_DEACTIVATED, ACCOUNT_DEACTIVATED_MESSAGE } from "./access.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
 
 export type CreateAuthOptions = {
@@ -10,7 +12,22 @@ export type CreateAuthOptions = {
   readonly secret: string;
   /** The public origin the browser sees (single origin, ADR 0013). No path. */
   readonly baseURL: string;
+  /** Where the library's routes live. Defaults to `/api/auth`, the contract's path (3C measured that it can move). */
+  readonly basePath?: string;
+  /** Turns the public sign-up route off. Users are created by an admin in this product (BACKEND_CONTRACT.md 3). */
+  readonly disableSignUp?: boolean;
+  /** Better Auth's own limiter, which is OFF by default here (3C, RESULT.md). Only a test of that limiter sets it. */
+  readonly rateLimit?: BetterAuthOptions["rateLimit"];
 };
+
+export const DEFAULT_BASE_PATH = "/api/auth";
+
+/** Fails closed like the checks below: a path that is not absolute or ends in a slash never matches a route. */
+export function assertBasePath(basePath: string): void {
+  if (!/^\/[A-Za-z0-9._~\-/]*[A-Za-z0-9._~\-]$/.test(basePath) || basePath.includes("//")) {
+    throw new Error("The auth base path must start with / and must not end with /.");
+  }
+}
 
 /** Shortest secret accepted. Better Auth signs every session cookie with it. */
 export const SECRET_MIN_LENGTH = 32;
@@ -40,11 +57,42 @@ export function assertAuthOptions(options: Pick<CreateAuthOptions, "secret" | "b
 
 export function createAuth(options: CreateAuthOptions) {
   assertAuthOptions(options);
+  const basePath = options.basePath ?? DEFAULT_BASE_PATH;
+  assertBasePath(basePath);
   return betterAuth({
     secret: options.secret,
     baseURL: options.baseURL,
+    basePath,
     database: prismaAdapter(options.prisma, { provider: "postgresql" }),
-    emailAndPassword: { enabled: true },
+    emailAndPassword: { enabled: true, disableSignUp: options.disableSignUp ?? false },
+    // Off unless a test asks for it: the limit is `@fastify/rate-limit` in rate-limit.ts, not this one.
+    rateLimit: options.rateLimit ?? { enabled: false },
+    user: {
+      additionalFields: {
+        role: { type: "string", required: true, defaultValue: "VIEWER", input: false },
+        isActive: { type: "boolean", required: true, defaultValue: true, input: false },
+      },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          // Runs after the password has been checked, so an unknown email and a wrong password still
+          // answer 401 and only someone who knows the password learns the account is off.
+          before: async (session) => {
+            const user = await options.prisma.user.findUnique({
+              where: { id: session.userId },
+              select: { isActive: true },
+            });
+            if (user?.isActive === false) {
+              throw new APIError("FORBIDDEN", {
+                code: ACCOUNT_DEACTIVATED,
+                message: ACCOUNT_DEACTIVATED_MESSAGE,
+              });
+            }
+          },
+        },
+      },
+    },
     // No `session.cookieCache`: with it, a signed-out cookie keeps working until the cache
     // expires, which would defeat "logout invalidates server-side" (RESULT.md, finding 3).
   });
