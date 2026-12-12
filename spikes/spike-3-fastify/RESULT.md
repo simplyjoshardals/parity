@@ -6,7 +6,7 @@ Spike code is evidence. It is never imported by an app (`docs/BUILD_PLAN.md`, se
 | Part | Task  | Scenarios | Status                   |
 | ---- | ----- | --------- | ------------------------ |
 | 3A   | T0b.1 | 1, 2      | **Passed** (11 Dec 2026) |
-| 3B   | T0b.2 | 3 (core)  | Not started              |
+| 3B   | T0b.2 | 3 (core)  | **Passed** (12 Dec 2026) |
 | 3C   | T0b.3 | 3 (rest)  | Not started              |
 | 3D   | T0b.4 | 4, 5      | Not started              |
 | 3E   | T0b.5 | 6, 7, 8   | Not started              |
@@ -102,3 +102,121 @@ database. Run them with `pnpm test` (see `docs/SETUP.md`, "Spike 3").
 - ARCHITECTURE.md section 10: keep the Paystack signature rows as they are until T0b.6.
 - BUILD_PLAN T8.1: "scoped raw-body parser from the spike" means `spikes/spike-3-fastify/src/`
   (`paystack-signature.ts` and `webhook-plugin.ts`), copied into `apps/api`, not imported.
+
+## 3B. Better Auth in Fastify (T0b.2)
+
+**Question.** Can Better Auth be mounted in Fastify with the catch-all pattern and the Prisma 7
+adapter, so that a user signs in, receives an `HttpOnly`, `SameSite=Lax` cookie, reaches a protected
+route through `auth.api.getSession`, and loses the session on the server at logout?
+
+**Result.** Yes. Scenario 3 (core) passes: 10 tests on a real Postgres through the real Prisma
+adapter, plus 20 tests with no database for the bridge, the startup checks and the URL validator.
+Run them with `pnpm --filter @parity/spike-3 test:db` and `pnpm test` (see `docs/SETUP.md`, "Spike 3").
+
+### Versions in use (3B)
+
+New in the `catalog:`, exact: `better-auth` 1.7.30 (latest stable on npm on 12 Dec 2026) and
+`@better-auth/prisma-adapter` 1.7.30. Installed with them, not pinned by us: `@better-auth/core`
+1.7.30, `@better-auth/utils` 0.5.2, `better-call` 1.4.6, `jose` 6.3.1, `kysely` 0.29.9. Unchanged:
+`@prisma/client` and `@prisma/adapter-pg` 7.10.1 (the adapter accepts `prisma ^5 || ^6 || ^7`),
+`fastify` 5.12.8, `vitest` 5.1.2, `typescript` 6.0.3. Schema generator: `auth` 1.7.30, run with
+`pnpm dlx`, not installed. The author's check ran on Node 22.23.5 and PostgreSQL 16.16 in a scratch
+install. The repo requires Node 24, and Compose runs PostgreSQL 17, so your machine is the first run
+on both. The Prisma schema engine could not be downloaded there, so `prisma generate` ran with a stub
+engine binary (it does not use the engine) and `prisma migrate diff` did not run at all.
+
+### What each line of the task's Build and Done-when text maps to
+
+| Text                                          | Test (file `test/auth.db.test.ts` unless noted)                                          |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Catch-all pattern, Prisma 7 adapter           | "signs up, and the account is stored with a hashed password"; every other test uses it   |
+| Sign in, get the cookie                       | "signs in through the catch-all and sets an HttpOnly, SameSite=Lax session cookie"        |
+| Protected route through `auth.api.getSession` | no cookie gives 401; with the cookie `/api/v1/me` returns `id`, `name`, `email` only      |
+| Logout invalidates server-side                | row deleted, and the OLD cookie replayed after sign-out gives 401; only that session ends |
+| Exact versions recorded                       | the section above                                                                        |
+| (beyond the task) refusals                    | wrong password, unknown email, tampered cookie, bare token, expired row: all 401          |
+
+### Findings
+
+1. **The shortest form of the guide's handler has two faults, and the bridge fixes them.** The guide
+   sends `null` for a response with no body, and Fastify then writes the text `null` into a 302 or a
+   204 (measured in `fetch-bridge.test.ts`). And a `Response` can carry several `Set-Cookie` headers,
+   which copying headers into an object cannot keep. The bridge forwards all of them (tested with
+   three) and sends an empty body when there is none. It also builds the request URL from the
+   configured origin and not from the `Host` header, which the caller controls.
+2. **What a real sign-in sets.** One cookie: `better-auth.session_token=<token>.<signature>`, URL-encoded,
+   `Max-Age=604800`, `Path=/`, `HttpOnly`, `SameSite=Lax`, no `Domain`, and no `Secure` on an `http`
+   base URL. Behind TLS it must be `Secure`: that is T0b.6. The bare token without the signature is
+   refused (tested), so a leaked database row alone is not a login.
+3. **Logout is server-side only while the cookie cache is off.** Mutation test: with
+   `session.cookieCache` enabled (`maxAge` 300), three tests fail (logout, logout of one of two
+   sessions, expired row), because a signed-out or expired session keeps working while the cache
+   cookie is valid. The tests therefore
+   send every cookie the server set, as a browser does. A first version that sent only the session
+   cookie passed with the cache on, which is why this was checked at all. The cache stays off.
+4. **The session token is readable by the page.** `GET /api/auth/get-session` and the sign-in response
+   both carry the raw token in the JSON body, although the cookie is `HttpOnly`. The token alone is not
+   accepted (finding 2), so this is not a login by itself, but it is what `HttpOnly` was meant to
+   prevent. `/api/v1/me` returns named fields only for that reason. Whether to hide `get-session`
+   or strip the token is a decision for T1.1.
+5. **A wrong password and an unknown email give the same answer** (status 401, code
+   `INVALID_EMAIL_OR_PASSWORD`). Response timing was not measured. The server log tells them apart.
+6. **Fastify refuses a form-encoded body with 415** before Better Auth sees it. The Better Auth
+   client sends JSON, and no endpoint used here takes a form body.
+7. **`@better-auth/cli` is the wrong generator for this version.** It is still 1.4.21 and depends on
+   `better-auth` 1.4.21. The one that matches 1.7.30 is the `auth` package (bin `auth`). It kept the
+   `generator` and `datasource` blocks of an existing schema file and rewrote the models, and it
+   needs a config file that exports `auth` (`src/auth-cli-config.ts`, never imported by the app).
+8. **Installing added no install scripts.** pnpm 12.26.0 asked for no `allowBuilds` decision.
+
+### What 3B does not prove
+
+- **The Origin check.** A POST with `Origin: http://evil.example` (with and without a cookie, with and
+  without `Sec-Fetch-*` headers, under `NODE_ENV` test, development and production; the
+  `Sec-Fetch-*` variants under test only) was accepted by sign-in and sign-out. The cause was not found, and it may be the bridge, the configuration or the
+  library. Do not rely on it until T0b.4. The session cookie is `SameSite=Lax`, which already keeps it
+  off a cross-site POST in a browser.
+- **`sql/schema.sql` equals the generated schema.** It is written by hand in the form Prisma prints.
+  The check is the `migrate diff` command in `docs/SETUP.md`, and it has not run.
+- **A real HTTP server.** Everything uses `inject()`. No port, no Caddy, no browser (T0b.4).
+- **Node 24 and PostgreSQL 17**, and anything under load: two sign-ins at once, a burst of failures.
+- **Roles, `isActive`, the base path, rate limiting** (T0b.3), **`Secure` cookies and `trustProxy`**
+  (T0b.6). **Password change and reset**, and email verification, which is off, so an unverified user
+  can sign in.
+- **The re-serialised body.** The catch-all gives `auth.handler` `JSON.stringify` of the parsed body.
+  It works for these endpoints (key order and spacing do not matter to them). Whether it is safe for
+  every endpoint is T0b.3's question.
+
+### For T0b.3
+
+The generated tables against the db-kit stub in the placeholder migration (the stub's `user` also has
+`role` and `isActive`, which the generator does not produce until they are declared as additional
+fields):
+
+| Table          | Generated, missing from the stub                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `user`         | nothing. `role` (migration 0003's CHECK needs it) and `isActive` are in the stub only                              |
+| `session`      | `createdAt`, `updatedAt`, `ipAddress`, `userAgent`; an index on `userId`                                           |
+| `account`      | `accessToken`, `refreshToken`, `idToken`, `accessTokenExpiresAt`, `refreshTokenExpiresAt`, `scope`, `createdAt`, `updatedAt`; an index on `userId` |
+| `verification` | `createdAt`, `updatedAt`; an index on `identifier`                                                                 |
+
+Other differences: the generated schema maps `DateTime` to `timestamp(3)` without a time zone (the
+stub uses `timestamptz`) unless `@db.Timestamptz` is added; the foreign keys are `ON DELETE CASCADE`
+(the stub has none); `updatedAt` has no database default (Prisma sets it); and the generated models
+are PascalCase with `@@map` (`User` is table `user`), where the project's `schema.prisma` has
+lowercase models. Against the stub, Better Auth's inserts into `session`, `account` and `verification`
+have no column to write the new fields to. `spikes/spike-3-fastify/prisma/schema.prisma` and
+`sql/schema.sql` are the reference.
+
+### For T0b.14 (3B)
+
+- ARCHITECTURE.md section 3.4: the pin is Better Auth 1.7.30 with `@better-auth/prisma-adapter` 1.7.30;
+  the schema generator is the `auth` package; `session.cookieCache` must stay off or logout stops
+  being server-side; `get-session` and the sign-in response expose the session token (finding 4);
+  `/api/v1/me` must not return the session object.
+- ARCHITECTURE.md section 10: "Better Auth with Fastify" and "Better Auth with Prisma" can move from
+  "Verified" against the docs to verified by the 3B tests, with the two faults in finding 1 noted.
+  "Better Auth roles, base path, rate limits" stays "Unverified" until T0b.3.
+- BACKEND_CONTRACT.md: the `/api/auth/*` row lists sign-in, sign-out and password change. The library
+  also serves `GET /api/auth/get-session`, and T1.1 should decide whether it stays reachable.
+- BUILD_PLAN T1.1: copy `src/fetch-bridge.ts` and `src/auth-plugin.ts` into `apps/api`, not import them.

@@ -173,8 +173,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: A webhook plugin with a scoped Buffer parser. Implement Paystack's current `Paystack-Signature` scheme (`t=`, one or more `v1=<kid>:<hex>`, HMAC-SHA512 over `t.` plus the raw body, 300-second tolerance, a list of signing secrets for rotation) and the deprecated `X-Paystack-Signature` as a fallback. Valid passes, one changed byte fails, a timestamp outside 300 seconds fails, two `v1` entries are accepted if either matches, a re-serialized body mismatches, other routes still parse JSON, oversize bodies are rejected, duplicates return 200. Done in ADR 0016 (part 3A), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Scenarios 1 and 2 pass as `inject()` tests.
   - Needs: S0
-- [ ] **T0b.2. Spike 3B: Better Auth in Fastify** (3h) **RISKY** **NEW**
-  - Build: Mount Better Auth with the documented catch-all pattern and `@better-auth/prisma-adapter` on Prisma 7. Sign in, get the cookie, call a protected route through `auth.api.getSession`.
+- [x] **T0b.2. Spike 3B: Better Auth in Fastify** (3h) **RISKY** **NEW**
+  - Build: Mount Better Auth with the documented catch-all pattern and `@better-auth/prisma-adapter` on Prisma 7. Sign in, get the cookie, call a protected route through `auth.api.getSession`. Done in ADR 0016 (part 3B), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Scenario 3 core works. Logout invalidates server-side. Exact versions recorded.
   - Needs: S0
 - [ ] **T0b.3. Spike 3C: roles, base path, rate limit** (3h) **RISKY** **NEW**

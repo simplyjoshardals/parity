@@ -187,20 +187,46 @@ pnpm --filter @parity/worker start       # writes a heartbeat every 10 seconds; 
   except `shutdown.db.test.ts`; `pnpm test` runs the rest.
 - ADR: `docs/adr/0015-worker-heartbeat.md`.
 
-## Spike 3 (T0b.1)
+## Spike 3 (T0b.1, T0b.2)
 
 ```bash
-pnpm install                                   # a new workspace package: commit the lockfile change
+pnpm install                                   # commit the lockfile change (3A and 3B both add to it)
 pnpm --filter @parity/spike-3 typecheck
-pnpm exec vitest run spikes/spike-3-fastify    # 53 tests, no port, no database
+pnpm exec vitest run spikes/spike-3-fastify    # 73 tests, no port, no database (10 more skip, see 3B)
 ```
 
 - Spike 3A (raw-body HMAC for Paystack webhooks) lives in `spikes/spike-3-fastify`. Its tests use
   `inject()` and sign every delivery themselves with fake secrets: nothing here is a real Paystack
-  capture (that is T0b.6) and nothing reads an environment variable.
-- `pnpm test` at the root runs them too, so CI covers the spike with no workflow change.
+  capture (that is T0b.6) and none of them reads an environment variable.
+- `pnpm test` at the root runs the same tests, so CI covers the spike with no workflow change.
 - What was proven, what was not, and the versions: `spikes/spike-3-fastify/RESULT.md`.
 - ADR: `docs/adr/0016-spike-3-fastify.md`.
+
+### 3B: Better Auth against a real database (T0b.2)
+
+The 3B tests run Better Auth through the real Prisma 7 adapter, so they need a database. It is a
+throwaway one, `recon_spike3`, and not the dev database: the tests drop and recreate the four auth
+tables, and `src/env.ts` refuses any URL whose database is not `recon_spike3`.
+
+```bash
+docker compose up -d --wait db
+docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike3"   # once
+# In .env, uncomment SPIKE_3_DATABASE_URL (see .env.example), then:
+pnpm install                                   # also generates the spike's own Prisma client
+pnpm --filter @parity/spike-3 test:db          # 10 tests; they skip when the variable is unset
+# The tests leave the tables in place. Check sql/schema.sql against prisma/schema.prisma:
+pnpm --filter @parity/spike-3 exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+```
+
+- Exit code 0 from `migrate diff` means the hand-written `sql/schema.sql` matches the schema that
+  Better Auth generated. Exit code 2 means they differ: read the output before changing either one.
+- `prisma/schema.prisma` is the output of Better Auth's own generator, committed. To regenerate it
+  (this overwrites the models, and the version must match `better-auth` in the catalog):
+  `cd spikes/spike-3-fastify && pnpm dlx auth@1.7.30 generate --config src/auth-cli-config.ts --output prisma/schema.prisma -y`.
+  The generator package is `auth`. The older `@better-auth/cli` is still on the 1.4 line.
+- The 3B database tests are not part of CI: the `database` job runs only the `packages/db` tests.
+- Nothing in `packages/db`, its migrations or `db-kit` changed, so `pnpm db:suite` is unaffected.
+  T0b.3 replaces the placeholder auth migration.
 
 ## Layout
 

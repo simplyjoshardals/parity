@@ -4,14 +4,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "generate": "prisma generate",
+    "postinstall": "prisma generate",
+    "typecheck": "tsc --noEmit",
+    "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run test/auth.db.test.ts"
   },
   "dependencies": {
+    "@better-auth/prisma-adapter": "catalog:",
+    "@prisma/adapter-pg": "catalog:",
+    "@prisma/client": "catalog:",
+    "better-auth": "catalog:",
     "fastify": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "fastify-plugin": "catalog:",
+    "prisma": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
