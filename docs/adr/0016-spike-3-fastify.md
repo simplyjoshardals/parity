@@ -1,6 +1,6 @@
 # ADR 0016: Spike 3, Fastify API, raw-body webhooks and cross-process auth
 
-Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Parts 3D to 3F add their own sections.
+Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Part 3D accepted, 13 Dec 2026 (task T0b.4). Parts 3E and 3F add their own sections.
 
 Evidence and test mapping: `spikes/spike-3-fastify/RESULT.md`.
 
@@ -134,7 +134,7 @@ schemes. Reading secrets from the environment: `PAYSTACK_WEBHOOK_SIGNING_SECRETS
 ### Not in 3B
 
 `role` and `isActive`, the base path, rate limiting, and whether the re-serialised JSON body is safe in
-general (T0b.3). Caddy, the Next.js forwarding and cross-origin behaviour (T0b.4). `Secure` cookies behind
+general (T0b.3). Caddy, the Next.js forwarding and cross-origin behaviour (T0b.4, answered in 3D). `Secure` cookies behind
 TLS and `trustProxy` (T0b.6). Zod and problem+json on these routes (T0b.5, T1.3). The Better Auth origin
 check: it did not reject a foreign `Origin` in any variant measured, and the cause was not found. Password
 change, password reset and email verification (off in this configuration).
@@ -205,7 +205,7 @@ The proxy: `trustProxy` set to the real address or hop count (T0b.6; tested only
 header count). More than one API process (the counters are in memory). A limit per account, a lockout, and the
 real figures (T1.4). Whether `get-session` stays reachable (T1.1). Anything Prisma runs in this
 environment: `migrate deploy`, `migrate diff` and the 84 checks, which only run on your machine
-(docs/SETUP.md, "3C"). The Origin check from 3B, which is still open.
+(docs/SETUP.md, "3C"). The Origin check from 3B (answered for one case in 3D).
 
 ### Consequences
 
@@ -219,3 +219,52 @@ environment: `migrate deploy`, `migrate diff` and the 84 checks, which only run 
 - A dev database that already ran the placeholder just gets one more migration (`pnpm db:migrate`). Rows
   are kept and the new columns are filled by their defaults.
 - Open for T0b.14: the ARCHITECTURE.md changes listed in RESULT.md, "For T0b.14 (3C)".
+
+## 3D. Single origin and Next forwarding (T0b.4)
+
+### Decisions
+
+1. **The Next side is its own throwaway package, `spikes/spike-3-next`.** `apps/web` has no `/me` method yet
+   (T1.x adds it) and spike code is never imported by an app, so the server component that forwards the cookie
+   lives beside the spike. It uses only catalog versions, nothing imports it, and the page has no tokens and no
+   styling on purpose.
+2. **The page forwards the `cookie` header as it arrived and nothing else**, the way `serverApi()` does
+   (ADR 0011), and calls the API directly at `API_INTERNAL_URL`, not through Caddy. `fetchMe` uses
+   `redirect: "manual"`, so an API redirect is reported as a state of its own and never followed, and no state
+   it returns holds the cookie, so the page cannot draw it.
+3. **"Rejected by the API, not just redirected by Next" is shown three ways.** An anonymous call to
+   `/api/v1/me` through Caddy gets a JSON 401 from Fastify with no `Location`. The page never redirects: it
+   draws the API's status and code. And a tampered cookie, which Next cannot tell from a real one, is drawn as
+   rejected, so the decision is the API's. A cookie that was signed out is rejected the same way through the proxy.
+4. **The live API is `src/stack-server.ts`, the only new file that reads `process.env`.** Parsing is
+   `src/stack-env.ts` (pure and tested) and the app is `src/stack-app.ts`. Sign-up stays on so the test can create
+   its own user. The login limiter is off, because behind Caddy every caller shares one address until T0b.6 and
+   repeated runs would meet 429 for a reason that is not under test. `trustProxy` stays off.
+5. **The ports leave the dev stack alone**: API 4100, Next 3100, Caddy 8081, and the proxy runs as its own
+   Compose project (`-p parity-spike`). `Caddyfile` and `docker-compose.yml` are unchanged: the variables they
+   already read do the work.
+6. **The stack test talks only to Caddy and skips itself without `SPIKE_3D_STACK_URL`**, so `pnpm test` and CI
+   need no Docker. Two probes carried over from 3B and 3C are record-only (a foreign Origin; what `request.ip`
+   and the forwarding headers look like behind the proxy): they print `[3D observation]` lines and neither
+   passes nor fails the stack.
+7. **One observation route, `/api/v1/spike/proxy-info`.** Signed-in callers only, and it names its fields one by
+   one, so a cookie can never be echoed. It is not a contract route.
+
+### Not in 3D
+
+Docker's own Caddy image and a Windows host: the author's run used the Caddy 2.10.0 binary on the project's
+unchanged `Caddyfile` (the port edited to 8081 in a scratch copy), and the Compose file pins 2.11.9. A real
+browser: the absence of a preflight, what DevTools shows for the cookie, console errors (docs/SETUP.md, "3D",
+lists the steps; both were then run on your machine, 13 Dec 2026, and worked as expected). `Secure` cookies behind TLS and `trustProxy` (T0b.6). `next start`, which has no `/api`
+rewrite and leans on Caddy alone. The Origin check with a cookie present, and for routes other than sign-in.
+
+### Consequences
+
+- `pnpm-lock.yaml` changes (a new workspace package, and `tsx` for the spike) and must be committed. No version
+  is newly pinned: every dependency is already in the catalog.
+- `pnpm test` runs 76 more spike tests with no database (49 in `spike-3-fastify`, 27 in `spike-3-next`) and lists
+  16 more as skipped (4 database, 12 stack). `test:db` is now 67 tests in seven files. CI runs neither the
+  database nor the stack tests.
+- `pnpm -r typecheck` now also runs `next typegen && tsc --noEmit` for `spike-3-next`.
+- The Origin check from 3B has one real-server answer (RESULT.md, 3D, answer 5).
+- Open for T0b.14: RESULT.md, "For T0b.14 (3D)".

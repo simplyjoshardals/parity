@@ -7,7 +7,10 @@
     "generate": "prisma generate",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
-    "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .db.test.ts --no-file-parallelism"
+    "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .db.test.ts --no-file-parallelism",
+    "stack:prepare": "tsx --env-file-if-exists=../../.env test/stack-prepare.ts",
+    "stack:serve": "tsx --env-file-if-exists=../../.env src/stack-server.ts",
+    "test:stack": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .stack.test.ts"
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "catalog:",
@@ -21,6 +24,7 @@
     "@types/node": "catalog:",
     "fastify-plugin": "catalog:",
     "prisma": "catalog:",
+    "tsx": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

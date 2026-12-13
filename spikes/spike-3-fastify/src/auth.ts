@@ -24,7 +24,7 @@ export const DEFAULT_BASE_PATH = "/api/auth";
 
 /** Fails closed like the checks below: a path that is not absolute or ends in a slash never matches a route. */
 export function assertBasePath(basePath: string): void {
-  if (!/^\/[A-Za-z0-9._~\-/]*[A-Za-z0-9._~\-]$/.test(basePath) || basePath.includes("//")) {
+  if (!/^\/[A-Za-z0-9._~\-/]*[A-Za-z0-9._~-]$/.test(basePath) || basePath.includes("//")) {
     throw new Error("The auth base path must start with / and must not end with /.");
   }
 }

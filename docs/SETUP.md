@@ -187,12 +187,12 @@ pnpm --filter @parity/worker start       # writes a heartbeat every 10 seconds; 
   except `shutdown.db.test.ts`; `pnpm test` runs the rest.
 - ADR: `docs/adr/0015-worker-heartbeat.md`.
 
-## Spike 3 (T0b.1 to T0b.3)
+## Spike 3 (T0b.1 to T0b.4)
 
 ```bash
-pnpm install                                   # commit the lockfile change (3A, 3B and 3C all add to it)
+pnpm install                                   # commit the lockfile change (3A to 3D all add to it)
 pnpm --filter @parity/spike-3 typecheck
-pnpm exec vitest run spikes/spike-3-fastify    # 120 tests, no port, no database (63 more skip, see 3B)
+pnpm exec vitest run spikes/spike-3-fastify    # 169 tests, no database, no Docker (79 more skip, see 3B and 3D)
 ```
 
 - Spike 3A (raw-body HMAC for Paystack webhooks) lives in `spikes/spike-3-fastify`. Its tests use
@@ -213,7 +213,7 @@ docker compose up -d --wait db
 docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike3"   # once
 # In .env, uncomment SPIKE_3_DATABASE_URL (see .env.example), then:
 pnpm install                                   # also generates the spike's own Prisma client
-pnpm --filter @parity/spike-3 test:db          # 63 tests in six files, run one file at a time; they skip when the variable is unset
+pnpm --filter @parity/spike-3 test:db          # 67 tests in seven files, run one file at a time; they skip when the variable is unset
 # The tests leave the tables in place. Check prisma/schema.prisma against them:
 pnpm --filter @parity/spike-3 exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 ```
@@ -228,7 +228,7 @@ pnpm --filter @parity/spike-3 exec prisma migrate diff --from-config-datasource 
   print that to a scratch file and diff by hand, and never overwrite the committed one:
   `cd spikes/spike-3-fastify && cp prisma/schema.prisma /tmp/gen.prisma && pnpm dlx auth@1.7.30 generate --config src/auth-cli-config.ts --output /tmp/gen.prisma -y`.
   The generator package is `auth`. The older `@better-auth/cli` is still on the 1.4 line.
-- The six database files share one database and each drops and rebuilds the four auth tables, so
+- The seven database files share one database and each drops and rebuilds the four auth tables, so
   `test:db` runs them one file at a time (`--no-file-parallelism`). Run in parallel they fail with
   `42P01`, `42P07` and `23505`. The root `pnpm test` does not read `.env`, so it skips them; do not
   export `SPIKE_3_DATABASE_URL` in your shell before running it.
@@ -242,7 +242,7 @@ pnpm --filter @parity/spike-3 exec prisma migrate diff --from-config-datasource 
 pnpm install                                   # new dependency; regenerates both Prisma clients; commit pnpm-lock.yaml
 pnpm typecheck
 pnpm test                                      # includes the new migration checks in packages/db
-pnpm --filter @parity/spike-3 test:db          # 63 tests; needs recon_spike3 as above
+pnpm --filter @parity/spike-3 test:db          # 67 tests; needs recon_spike3 as above
 docker compose up -d --wait db
 pnpm db:migrate                                # applies 20261204000140_auth_real_tables to the dev database
 pnpm --filter @parity/db exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
@@ -257,6 +257,76 @@ pnpm db:suite                                  # must still report 84 passed
 - Better Auth's own rate limiter is off (`createAuth` sets it); the limit on `/api/auth/*` is
   `@fastify/rate-limit` (`src/rate-limit.ts`, 5 strict and 60 relaxed per minute per address, placeholders).
 - What was proven, what was not, and the measured behaviour: `spikes/spike-3-fastify/RESULT.md` (3C).
+
+### 3D: single origin and Next forwarding (T0b.4)
+
+3D puts Caddy in front of the spike API and a small Next page, and checks scenarios 4 and 5 through it.
+It adds a workspace package (`spikes/spike-3-next`) and the `tsx` dev dependency, so run `pnpm install` and
+commit `pnpm-lock.yaml`. It needs the 3B database and uses ports 4100 (API), 3100 (Next) and 8081 (Caddy), so
+your normal dev stack can stay up.
+
+```bash
+pnpm install
+pnpm typecheck                                 # also runs `next typegen` for spike-3-next
+pnpm test                                      # 76 more tests; no database, no Docker
+# In .env, uncomment SPIKE_3D_AUTH_SECRET (and SPIKE_3D_STACK_URL), see .env.example. SPIKE_3_DATABASE_URL is from 3B.
+docker compose up -d --wait db
+pnpm --filter @parity/spike-3 test:db          # 67 tests; the 4 new ones are stack-app.db.test.ts
+pnpm --filter @parity/spike-3 stack:prepare    # DROPS and rebuilds the four auth tables in recon_spike3
+```
+
+Then start the stack (three terminals) and run the test (a fourth):
+
+```bash
+pnpm --filter @parity/spike-3 stack:serve      # terminal 1: the spike API, http://127.0.0.1:4100
+pnpm --filter @parity/spike-3-next dev         # terminal 2: the spike page, http://localhost:3100
+```
+
+```powershell
+# Terminal 3: the proxy, as its own Compose project so your dev proxy is untouched.
+$env:PROXY_PORT = "8081"; $env:API_UPSTREAM = "host.docker.internal:4100"; $env:WEB_UPSTREAM = "host.docker.internal:3100"
+docker compose -p parity-spike up -d proxy
+Remove-Item Env:PROXY_PORT, Env:API_UPSTREAM, Env:WEB_UPSTREAM
+```
+
+```bash
+pnpm --filter @parity/spike-3 test:stack       # terminal 4: 12 tests; reads SPIKE_3D_STACK_URL from .env
+```
+
+- On bash, the proxy line is `PROXY_PORT=8081 API_UPSTREAM=host.docker.internal:4100 WEB_UPSTREAM=host.docker.internal:3100 docker compose -p parity-spike up -d proxy`.
+  Set the variables in the shell and not in `.env`: Compose would then also apply them to your dev proxy.
+- The first request to the page compiles it under `next dev`, which can take up to a minute. The test allows for it.
+- A `502` is the same problem as in "Single origin" above. Set `SPIKE_3D_API_HOST=0.0.0.0` in `.env` and restart
+  `stack:serve`. **That opens the spike API to your network**, with sign-up on, so stop it when you are done.
+- `test:stack` prints `[3D observation]` lines. They record what the stack did and do not pass or fail it.
+  The `proxy-info` line matters most for T0b.6. On the Windows run `ip` was `127.0.0.1` and `forwardedFor` was
+  `172.19.0.1` (`RESULT.md`, 3D, answer 6).
+- Without `SPIKE_3D_STACK_URL` the stack test skips itself, so `pnpm test` and CI never need Docker. Set it in
+  `.env` and not in your shell: `pnpm test` does not read `.env`, and a variable exported in the shell would
+  make it try the stack.
+- To stop: `Ctrl+C` in terminals 1 and 2, and `docker compose -p parity-spike down`.
+
+**In the browser** (a script has no CORS enforcement, so this is the part only you can check). Open
+`http://localhost:8081/` (use `localhost`, not `127.0.0.1`), and open DevTools.
+
+1. The page says "The API rejected this request: 401 UNAUTHENTICATED." The address bar does not change: there is
+   no redirect.
+2. In the Console, sign up (change the email if you run this twice):
+   `await fetch('/api/auth/sign-up/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Browser Spike', email: 'browser@example.com', password: 'correct horse battery' }) }).then(r => r.status)`
+   It prints `200`.
+3. Reload. The page says "Signed in as Browser Spike (browser@example.com), role VIEWER."
+4. Application > Cookies > `http://localhost:8081`: one `better-auth.session_token`, `HttpOnly` ticked,
+   `SameSite` Lax, Path `/`, `Secure` not ticked (plain http).
+5. In the Console: `await fetch('/api/v1/me').then(r => r.json())` prints the user. In the Network tab, the
+   request has no `OPTIONS` (preflight) before it, and the Console shows no CORS error.
+6. Delete the cookie and reload. The page is back to "rejected 401".
+
+3D passed on 13 Dec 2026 (test green, six steps as described), and T0b.4 is ticked in `BUILD_PLAN.md`.
+
+- The page is `spikes/spike-3-next/app/page.tsx`; the logic is in `lib/me.ts` and `lib/view.ts`, with its tests in
+  `spikes/spike-3-next/test`. The live API is `src/stack-server.ts` in `spikes/spike-3-fastify`.
+- `trustProxy` is off and the login limiter is off in this stack on purpose (ADR 0016, 3D, decision 4).
+- What was proven, what was not, and the measured behaviour: `spikes/spike-3-fastify/RESULT.md` (3D).
 
 ## Layout
 
@@ -388,3 +458,4 @@ from an origin it does not know, and only `localhost` is allowed by default.
 - The tests are `packages/db/test/proxy-config.test.ts` (routing, pinned image, loopback port, no CORS)
   and `apps/web/test/dev-api-proxy.test.ts`. They read files and run no container. Why it is built this
   way: `docs/adr/0013-single-origin.md`.
+- The same `Caddyfile` is run on other ports by spike 3D (see "3D" under "Spike 3" above).

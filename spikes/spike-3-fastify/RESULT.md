@@ -8,7 +8,7 @@ Spike code is evidence. It is never imported by an app (`docs/BUILD_PLAN.md`, se
 | 3A   | T0b.1 | 1, 2      | **Passed** (11 Dec 2026) |
 | 3B   | T0b.2 | 3 (core)  | **Passed** (12 Dec 2026) |
 | 3C   | T0b.3 | 3 (rest)  | **Passed** (12 Dec 2026)   |
-| 3D   | T0b.4 | 4, 5      | Not started              |
+| 3D   | T0b.4 | 4, 5      | **Passed** (13 Dec 2026) |
 | 3E   | T0b.5 | 6, 7, 8   | Not started              |
 | 3F   | T0b.6 | 9, 10     | Not started              |
 
@@ -175,11 +175,12 @@ engine binary (it does not use the engine) and `prisma migrate diff` did not run
   without `Sec-Fetch-*` headers, under `NODE_ENV` test, development and production; the
   `Sec-Fetch-*` variants under test only) was accepted by sign-in and sign-out. The cause was not found, and it may be the bridge, the configuration or the
   library. Do not rely on it until T0b.4. The session cookie is `SameSite=Lax`, which already keeps it
-  off a cross-site POST in a browser.
+  off a cross-site POST in a browser. (3D, answer 5: through a real server the same sign-in is refused with
+  403 `INVALID_ORIGIN`. Why `inject()` accepted it is still not explained.)
 - **`sql/schema.sql` equals the generated schema.** It was written by hand in the form Prisma prints.
   (3C removed the file: the tests now build their tables from the project's migrations, so there is
   no second copy to drift. The `migrate diff` check in `docs/SETUP.md` still applies.)
-- **A real HTTP server.** Everything uses `inject()`. No port, no Caddy, no browser (T0b.4).
+- **A real HTTP server.** Everything uses `inject()`. No port, no Caddy, no browser (T0b.4; answered in 3D, except the browser).
 - **Node 24 and PostgreSQL 17**, and anything under load: two sign-ins at once, a burst of failures.
 - **Roles, `isActive`, the base path, rate limiting** (answered in 3C), **`Secure` cookies and
   `trustProxy`** (T0b.6). **Password change and reset**, and email verification, which is off, so an unverified user
@@ -364,12 +365,12 @@ role CHECK still rejects `SUPERUSER`; the suite's fixture insert (no `updatedAt`
   `@@index` lines and no model, so counts of tables and partial indexes hold, but a test that counts
   every index would notice.
 - **The proxy.** `trustProxy` set to the right address or hop count behind Caddy (T0b.6), and the real
-  client address in a browser flow (T0b.4).
+  client address in a browser flow (T0b.4; observed in 3D, answer 6).
 - **More than one API process.** The limiter's counters are in memory (ARCHITECTURE.md accepts one
   process). Nothing here limits per account or locks one out: five guesses a minute per address is the
   only limit.
 - **Figures.** Neither limit is tuned; see answer 4.
-- **The Origin check** (3B), **Node 24**, **PostgreSQL 17**, **a real HTTP server**.
+- **The Origin check** (3B; answered for one case in 3D), **Node 24**, **PostgreSQL 17**, **a real HTTP server** (3D).
 - **Password reset and change.** Neither is enabled; if they are, the strict rule already covers them
   because it is the default.
 
@@ -392,3 +393,114 @@ Status: ready to apply. T0b.14 should make these edits and close the items.
 - ARCHITECTURE.md section 10: "Better Auth roles, base path, rate limits" can move to verified by the 3C
   tests, with "the proxy and the figures" still open for T0b.6 and T1.4.
 - DATA_MODEL.md (done in T0b.3): section 8.1 and the stub notes now say the placeholder is replaced.
+
+## 3D. Single origin and Next forwarding (T0b.4)
+
+**Questions.** Scenario 4: with Caddy in front, does the browser see one origin, is the session cookie
+first-party, and is CORS unneeded? Scenario 5: does a Next server component that forwards the browser's
+cookie to `/api/v1/me` get the user when someone is signed in, and is an anonymous request rejected by the
+API itself and not just redirected by Next?
+
+**Result.** Each is answered by `test/stack.stack.test.ts` (12 tests), which talks only to Caddy. Confirmed on
+your machine (13 Dec 2026): `test:stack` and the browser steps in docs/SETUP.md ("3D") worked as expected. In the
+author's scratch run all 12 pass, with the pieces below running for real: the project's unchanged `Caddyfile`
+(Caddy 2.10.0 binary, port edited to 8081 in a scratch copy), `next dev` 16.4.6 (`spikes/spike-3-next`), the spike
+API (`stack:serve`) and PostgreSQL 16.16, on Node 22.23.5. **Not run by the author, and covered by your
+run:** the Compose proxy (`caddy:2.11.9-alpine`), Docker, Windows, `host.docker.internal`, and a browser.
+Your run's output (13 Dec 2026) is recorded in answers 2, 5 and 6, and it matches the author's except for the
+client address in answer 6; the other figures below are from the author's scratch run. Besides the stack test: 76 new tests with no database (all pass), 4 new database tests (pass), and
+nine deliberate breakages of the code the unit tests guard (following redirects, always sending a cookie
+header, accepting any role, treating 403 as not rejected, ignoring `Max-Age`, no port upper bound, an open
+`proxy-info`, a client that follows redirects, a client that sends no Origin), each caught by a test. The stack
+test itself was not mutation-checked.
+
+### Versions (3D)
+
+No new pin. `spikes/spike-3-next` is a new workspace package (`next`, `react`, `react-dom`, `zod`, all
+`catalog:`), and `tsx` (`catalog:`) joins the spike's devDependencies for `stack:serve` and `stack:prepare`.
+The scratch install used npm, as in 3B and 3C: your lockfile decides.
+
+### Answers
+
+**1. One origin (scenario 4).** Caddy sends `/api/*` to the API and everything else to Next. Test: the same
+origin returns the spike page (HTML containing the result element) for `/` and Fastify's own JSON
+`{"code":"UNAUTHENTICATED"}` for `/api/v1/me`. Had `/api/*` gone to Next it would be an HTML 404. No response the
+test saw carried an `Access-Control-*` header, and an `OPTIONS` request with an `Origin` and
+`Access-Control-Request-Method` got a plain 404 from Fastify and no CORS headers.
+
+**2. The cookie is first-party.** Measured on the sign-up response through Caddy:
+`better-auth.session_token=...; Max-Age=604800; Path=/; HttpOnly; SameSite=Lax`. No `Domain` attribute (so
+host-only: the browser keeps it for this exact host and sends it on both the page and the API request), and
+no `Secure` on plain `http` (that is T0b.6). The same cookie, sent back from the jar, makes `/api/v1/me`
+answer 200 and the page draw the user.
+
+**3. Forwarding works (scenario 5).** With the browser's cookie the page draws name, email and role, and they
+equal what `/api/v1/me` returns for the same cookie. The page sends the raw `cookie` header to the API at
+`API_INTERNAL_URL` (not through Caddy) and nothing else: neither the page nor `/api/v1/me` contains the
+cookie value, the decoded value or the token, and `/api/v1/me` has exactly `id`, `name`, `email`, `role`.
+
+**4. The API does the rejecting.** An anonymous call to `/api/v1/me` through Caddy is a 401 with
+`{"code":"UNAUTHENTICATED"}`, `application/json` and no `Location`. The anonymous page answers 200 with no
+`Location` and draws "rejected 401 UNAUTHENTICATED": it reports, it does not decide. Two cases show Next cannot
+be the one deciding: a cookie with its last character changed (Next forwards it as it is; the API answers 401
+and the page draws that) and a cookie that was signed out through the proxy (the old copy gets 401 at the API
+and on the page).
+
+**5. The Origin check from 3B (observed, not asserted).** Through the real server, with the right password and
+no cookie:
+
+| Request | Answer |
+| --- | --- |
+| `Origin: http://evil.example` | 403 `{"message":"Invalid origin","code":"INVALID_ORIGIN"}`, no session cookie |
+| `Origin` equal to Caddy's origin | 200 and a session cookie |
+| no `Origin` header | 200 and a session cookie |
+
+So the check works on this path, with `baseURL` set to Caddy's origin. 3B saw it accepted under `inject()`, and
+the cause of that difference is still not known. Not probed: a request that carries a cookie, and routes other
+than sign-in. The stack test prints the foreign-Origin line but does not assert it (the three rows above are
+from `curl` through Caddy).
+
+**6. What the API sees behind the proxy (observed).** `proxy-info` through Caddy, two runs:
+
+| Run | `ip` | `forwardedFor` | `forwardedProto` | `forwardedHost` / `host` |
+| --- | --- | --- | --- | --- |
+| Author, Caddy binary on Linux | `127.0.0.1` | `127.0.0.1` | `http` | `localhost:8081` |
+| Yours, Compose proxy on Windows | `127.0.0.1` | `172.19.0.1` | `http` | `localhost:8081` |
+
+Caddy adds the three `X-Forwarded-*` headers and passes `Host` through. With `trustProxy` off, `request.ip` is the
+address that connected to the API. In your run that is loopback, not Caddy's container address: the proxy
+reaches the API through `host.docker.internal`, and the connection arrives on the host as loopback (that last
+step is an inference from the two values, not something the test shows). `X-Forwarded-For` is the address Caddy
+saw for the browser, `172.19.0.1`, which looks like the Compose network's gateway and not the browser's own
+address. **Neither value identifies the caller.** For T0b.6: behind this dev proxy the limiter's key is
+`127.0.0.1` with `trustProxy` off and `172.19.0.1` with it on, the same for every caller either way. What the
+real client address is depends on the production proxy and host, which T0b.6 has to measure there, not here.
+
+### What 3D does not prove
+
+- **Docker, the pinned image and Windows, in the author's run.** The author's figures come from the Caddy 2.10.0
+  binary on Linux. Your run covered the Compose proxy on Windows and passed; its output is in answers 5 and 6.
+- **A real browser, by test.** A script has no CORS enforcement and no preflight, so "the browser sends no
+  preflight" and "no CORS error in the console" rest on the manual steps (which you ran), not on a test.
+- **`Secure` cookies behind TLS and the real `trustProxy` setting** (T0b.6). The login limiter was off.
+- **`next start`.** Only `next dev` ran. A production build has no `/api` rewrite; the proxy is the only router.
+- **The Origin check with a cookie, or on other routes** (answer 5).
+- **Node 24 and PostgreSQL 17.**
+
+### For T1.x
+
+- T1.1: `apps/web` gets its `me` method in `createApi` and the page uses `serverApi()`, which already forwards
+  the raw `cookie` header the way `spike-3-next` does. Do not build a second forwarding path.
+- T1.3: `INVALID_ORIGIN` is a 403 in Better Auth's own `{message, code}` shape, not the contract's: map it with
+  the other Better Auth errors.
+
+### For T0b.14 (3D)
+
+Status: ready to apply. T0b.14 should make these edits and close the items.
+
+- ARCHITECTURE.md section 10: "single origin and Next forwarding" can move to verified by 3D. The Origin check
+  can move to "works through a real server for sign-in; cause of the `inject()` difference unknown".
+- ARCHITECTURE.md / ADR 0013: server components forward the browser's `cookie` header as received and call the API
+  directly at `API_INTERNAL_URL`; Caddy is only on the browser's path.
+- ARCHITECTURE.md section 10, the proxy: still open for T0b.6, which now has the dev-proxy values (answer 6):
+  `request.ip` is `127.0.0.1` and `X-Forwarded-For` is `172.19.0.1`, and neither is the browser's address.

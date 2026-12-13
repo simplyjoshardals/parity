@@ -181,8 +181,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Find out how to store and enforce `role` and `isActive`, whether the base path can move, how the body reaches `auth.handler` after Fastify parsed it, and Better Auth rate limiting versus `@fastify/rate-limit`. Compare generated column names with the db-kit stub. Done in ADR 0016 (part 3C), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Written answers for each unknown. Migration 0003 and the grants match the real generated tables. The placeholder auth migration (`20261204000025_auth_placeholder`) is replaced by a follow-up migration with the real generated tables, and `pnpm db:suite` still reports 84 passed.
   - Needs: T0b.2
-- [ ] **T0b.4. Spike 3D: single origin and Next forwarding** (2.5h) **NEW**
-  - Build: Caddy in front, a Next server component forwards the `cookie` header to `/me`.
+- [x] **T0b.4. Spike 3D: single origin and Next forwarding** (2.5h) **NEW**
+  - Build: Caddy in front, a Next server component forwards the `cookie` header to `/me`. Done in ADR 0016 (part 3D), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Anonymous requests are rejected by the API (not just redirected by Next). Scenarios 4 and 5 pass.
   - Needs: T0b.2, T0.13
 - [ ] **T0b.5. Spike 3E: contracts, uploads, tests** (3h) **NEW**
