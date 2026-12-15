@@ -12,7 +12,7 @@ Status: Draft v1 (Prompt 5). Inputs: REQUIREMENTS.md, ARCHITECTURE.md v2.1, DATA
 
 ### Assumptions
 
-- **Weekly hours:** you said "as long as possible", which is not a number. The plan is in hours with calendar projections for several rates in section 8, and **20 hours a week is used as the working assumption** until you log real hours. Re-plan after S0 and S0b (about 75 hours together) using the actual ratio.
+- **Weekly hours:** you said "as long as possible", which is not a number. The plan is in hours with calendar projections for several rates in section 8, and **20 hours a week is used as the working assumption** until you log real hours. Re-plan after S0 and S0b (about 77 hours together) using the actual ratio.
 - Your strength is React, TypeScript, Next.js and Tailwind, so frontend tasks are estimated with little padding. Fastify, Prisma with raw SQL, pg-boss, webhook signatures, locking and Docker or Caddy are **new to you**, and those tasks are flagged and padded in the realistic figure.
 - Estimates include tests and reading every change. They do not include learning a topic from scratch, which is why NEW tasks carry the extra margin.
 - Order differs slightly from `UI_SLICES.md`: the pure matching core (S4a) is pulled forward, ahead of the screens, because it is the riskiest unknown and needs no UI.
@@ -22,7 +22,7 @@ Status: Draft v1 (Prompt 5). Inputs: REQUIREMENTS.md, ARCHITECTURE.md v2.1, DATA
 | Slice | Name | Tasks | Hours | Hours flagged RISKY or NEW | Risk | Milestone after |
 | --- | --- | --- | --- | --- | --- | --- |
 | S0 | Walking skeleton (the thinnest vertical) | 15 | 35.5 | 18 | medium | D0 |
-| S0b | Architecture spikes (gates) | 14 | 38.5 | 35.5 | high | E1 |
+| S0b | Architecture spikes (gates) | 15 | 41 | 38 | high | E1 |
 | S4a | Matching core (pure domain, no UI) | 10 | 26 | 6 | high | E2 |
 | S1 | Sign-in, session and shell | 10 | 25 | 5 | medium |  |
 | S2 | Records explorer, record detail and the trail | 10 | 27 | 5 | high | D1 |
@@ -37,7 +37,7 @@ Status: Draft v1 (Prompt 5). Inputs: REQUIREMENTS.md, ARCHITECTURE.md v2.1, DATA
 | S11 | Audit screen and Ops | 6 | 15 | 3 | medium |  |
 | S12 | Admin (users, accounts, rules) | 5 | 13.5 | 3 | low |  |
 | S13 | Polish and demo readiness | 13 | 33 | 3 | low | D5 |
-| **Total** | | **154** | **410** | **124.5** | | |
+| **Total** | | **155** | **412.5** | **127** | | |
 
 ## 3. Order and dependencies
 
@@ -167,7 +167,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 
 **Demo.** E1: three written RESULT.md files and ADRs, with pinned versions and decisions recorded in ARCHITECTURE.md.  
 **Depends on.** S0  
-**Slice estimate.** 38.5 hours across 14 tasks.
+**Slice estimate.** 41 hours across 15 tasks.
 
 - [x] **T0b.1. Spike 3A: raw-body HMAC** (3h) **RISKY** **NEW**
   - Build: A webhook plugin with a scoped Buffer parser. Implement Paystack's current `Paystack-Signature` scheme (`t=`, one or more `v1=<kid>:<hex>`, HMAC-SHA512 over `t.` plus the raw body, 300-second tolerance, a list of signing secrets for rotation) and the deprecated `X-Paystack-Signature` as a fallback. Valid passes, one changed byte fails, a timestamp outside 300 seconds fails, two `v1` entries are accepted if either matches, a re-serialized body mismatches, other routes still parse JSON, oversize bodies are rejected, duplicates return 200. Done in ADR 0016 (part 3A), evidence in `spikes/spike-3-fastify/RESULT.md`.
@@ -185,8 +185,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Caddy in front, a Next server component forwards the `cookie` header to `/me`. Done in ADR 0016 (part 3D), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Anonymous requests are rejected by the API (not just redirected by Next). Scenarios 4 and 5 pass.
   - Needs: T0b.2, T0.13
-- [ ] **T0b.5. Spike 3E: contracts, uploads, tests** (3h) **NEW**
-  - Build: One route with Zod request and response schemas from `packages/contracts` and the Zod type provider, problem details with a stable `code`, generated OpenAPI, `@fastify/multipart` limits.
+- [x] **T0b.5. Spike 3E: contracts, uploads, tests** (3h) **NEW**
+  - Build: One route with Zod request and response schemas from `packages/contracts` and the Zod type provider, problem details with a stable `code`, generated OpenAPI, `@fastify/multipart` limits. Done in ADR 0016 (part 3E), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Scenarios 6 to 8 pass. Compatible versions of Fastify, the type provider and Zod recorded.
   - Needs: T0.6, T0.7
 - [ ] **T0b.6. Spike 3F: proxy details and real signed fixtures** (3h) **NEW**
@@ -225,6 +225,10 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Update ARCHITECTURE.md decisions, pin every version, resolve the open items in sections 10 of ARCHITECTURE.md and the contract.
   - Done when: Open items closed or re-assigned. No decision in the docs contradicts a spike result.
   - Needs: T0b.1 to T0b.13
+- [ ] **T0b.15. Move `apps/api` to the Zod type provider** (2.5h) **NEW**
+  - Build: Register `fastify-type-provider-zod` and its two compilers on the API, convert `GET /records` to declare its schemas on the route instead of calling `parse` by hand, and change the error plugin as listed in ADR 0016 part 3E (read the provider's validation errors, map `413`, `415` and the multipart codes, send `Connection: close` on `413`, guard the response-serialization check). A request schema that reuses a response object schema is made `.strict()` at the route. The OpenAPI document and page are not part of this task. S1 depends on all of S0b, so this lands before the first auth route.
+  - Done when: The existing `apps/api` tests pass, changed only where the error shape changed. A float for `minor` and an unknown query parameter are refused through the route with a field error that names them. The records response drops a column the repository returns but the contract does not list. No route in `apps/api` parses its own input by hand.
+  - Needs: T0b.5
 
 ### S4a. Matching core (pure domain, no UI)
 
@@ -885,19 +889,19 @@ The riskiest or least familiar parts are early on purpose. Each row names the ta
 
 ## 8. Time estimate
 
-- **Tasks:** 154, each 1 to 3 hours.
-- **Base estimate: 410 hours.**
-- **Realistic estimate: 459.8 hours.** Base, plus 40 percent on the 124.5 hours flagged RISKY or NEW, because those are the tasks that run over.
-- **Pessimistic estimate: 615 hours.** Everything runs 50 percent over, which is common on a first project of this kind.
+- **Tasks:** 155, each 1 to 3 hours.
+- **Base estimate: 412.5 hours.**
+- **Realistic estimate: 463.3 hours.** Base, plus 40 percent on the 127 hours flagged RISKY or NEW, because those are the tasks that run over.
+- **Pessimistic estimate: 618.8 hours.** Everything runs 50 percent over, which is common on a first project of this kind.
 
 | Hours per week | Base | Realistic | Pessimistic |
 | --- | --- | --- | --- |
 | 10 | 41 weeks | 46 weeks | 62 weeks |
-| 15 | 27 weeks | 31 weeks | 41 weeks |
-| 20 | 20 weeks | 23 weeks | 31 weeks |
-| 30 | 14 weeks | 15 weeks | 20 weeks |
+| 15 | 28 weeks | 31 weeks | 41 weeks |
+| 20 | 21 weeks | 23 weeks | 31 weeks |
+| 30 | 14 weeks | 15 weeks | 21 weeks |
 
-These are my estimates, not measurements. Treat the first two slices as calibration: if S0 and S0b take far more than 75 hours together, rescale everything after them by the same ratio before committing to a date.
+These are my estimates, not measurements. Treat the first two slices as calibration: if S0 and S0b take far more than 77 hours together, rescale everything after them by the same ratio before committing to a date.
 
 ## 9. What to cut if time runs out
 

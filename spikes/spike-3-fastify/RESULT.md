@@ -9,7 +9,7 @@ Spike code is evidence. It is never imported by an app (`docs/BUILD_PLAN.md`, se
 | 3B   | T0b.2 | 3 (core)  | **Passed** (12 Dec 2026) |
 | 3C   | T0b.3 | 3 (rest)  | **Passed** (12 Dec 2026)   |
 | 3D   | T0b.4 | 4, 5      | **Passed** (13 Dec 2026) |
-| 3E   | T0b.5 | 6, 7, 8   | Not started              |
+| 3E   | T0b.5 | 6, 7, 8   | **Passed** (15 Dec 2026) |
 | 3F   | T0b.6 | 9, 10     | Not started              |
 
 ## Versions in use (3A)
@@ -504,3 +504,130 @@ Status: ready to apply. T0b.14 should make these edits and close the items.
   directly at `API_INTERNAL_URL`; Caddy is only on the browser's path.
 - ARCHITECTURE.md section 10, the proxy: still open for T0b.6, which now has the dev-proxy values (answer 6):
   `request.ip` is `127.0.0.1` and `X-Forwarded-For` is `172.19.0.1`, and neither is the browser's address.
+
+
+## 3E. Contracts, uploads and tests (T0b.5)
+
+**Questions.** Scenario 6: do the contract schemas, through the Zod type provider, give problem details
+with a stable `code`, strip unknown response fields, and generate an OpenAPI document that matches?
+Scenario 7: do `@fastify/multipart` limits reject an oversize upload before it is buffered fully?
+Scenario 8: are these flows covered by `inject()` with no network?
+
+**Result.** Yes to all three, with one test that needs a loopback socket (see "What 3E does not prove").
+79 new tests in four files, no database: `contract.inject.test.ts` (43), `upload.inject.test.ts` (25),
+`openapi.inject.test.ts` (8) and `upload.loopback.test.ts` (3). In the author's scratch run (Node 22.23.5,
+npm, your `catalog:` versions) the whole suite of `packages/contracts` and the spike passed, 269 tests with
+the database and stack tests left out. Ten deliberate breakages of the code these tests guard (below)
+were each caught. **Run by the project owner on Windows, 15 Dec 2026:** every pnpm suite passed, including lint, after the
+loopback fix (Findings, ADR 0016). The Node version of that run was not recorded. In the scratch run, ESLint
+10.16.0 with your config and `tsc` were clean on the spike, and the new files were formatted with
+Prettier 3.10.1.
+
+### Versions (3E)
+
+New, exact, in the `catalog:` block: `fastify-type-provider-zod` 7.0.0 (24 Jun 2026),
+`@fastify/swagger` 9.9.5 (16 Nov 2026), `@fastify/multipart` 10.1.9 (16 Nov 2026), `openapi-types` 12.1.3
+(a peer of the provider). Unchanged: `fastify` 5.12.8, `zod` 4.6.7, `fastify-plugin` 6.0.1. The spike gains
+`@parity/contracts` (workspace) and `zod` as dependencies. Newer releases were skipped on purpose (the
+rule is at least 14 days old): `@fastify/multipart` 10.1.10 (12 Dec), `@fastify/swagger` 9.9.6 and 9.10.0.
+
+### What each line of the task's Build and Done-when text maps to
+
+| Text                                                | Test (file)                                                                                              |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Zod request schemas from `packages/contracts`       | "rejects minor given as %s" (8 cases), "reports every failing field at once" (contract)                  |
+| Validation errors: problem details, stable `code`   | every `expectProblem` call parses the body with the contract's `ProblemSchema` (all files)               |
+| Response serialization strips unknown fields        | "drops a field the handler leaked", "strips a column the repository returned" (contract)                 |
+| The generated OpenAPI matches                       | "describes the request body exactly as the contract schema does", "documents problem responses ..."      |
+| Query: no coercion, defaults, unknown parameters    | "hands the handler a NUMBER", "rejects limit=%j" (9 cases), "reports unknown parameters by name"         |
+| A handler that breaks the contract is a 500         | "answers 500 INTERNAL_ERROR, without detail, when the handler breaks the response schema" (contract)     |
+| `@fastify/multipart` size limit                     | exactly the limit passes, one byte over is `FILE_TOO_LARGE`, a 32 MiB stream (upload)                    |
+| `@fastify/multipart` file-count and field limits    | second file, too many fields, long field, duplicate field (upload)                                       |
+| Oversize rejected before buffered fully             | "answers 413 long before a 128 MiB file is sent", both modes; the 415 case (loopback)                    |
+| Scenario 8: `inject()`, no network                  | every file except the loopback one; each asserts `server.listening` is `false`                           |
+| Versions recorded                                   | "Versions (3E)" above, ADR 0016 Decision 1                                                               |
+
+### Answers
+
+**1. The provider's errors are not Ajv's.** `keyword` is the lowercase Zod issue code, `params.keys` lists
+unknown keys, `instancePath` is `/items/1/x` (root is `/`), and `error.validationContext` names the failing
+part (`body`, `querystring`). The mapper turns them into the contract's notation (`items[1].x`), the code
+into upper case, and each unknown key into its own `UNKNOWN_PARAMETER`. A body that is not an object (a
+`text/plain` string) gets path `body`. Invalid JSON, an empty JSON body and a poisoned prototype are all
+`422 VALIDATION_FAILED`, an unparsable content type is `415`, and an unknown route is a `NOT_FOUND`
+problem.
+
+**2. Coercion and first-error are gone.** `minor` given as `970000`, `12.5`, `"12.50"`, `"1e3"`, `"007"`,
+`" 7"`, `""` or `null` is refused with a field error at `minor`. A missing value is `REQUIRED`; a number, a float and `null` stay `INVALID_TYPE`. `{ minor: 1.5, currency: "ngn" }` reports
+both fields. `?limit=2` reaches the handler as the number `2`; `0`, `101`, `-1`, `1e1`, `" 7"`, `abc`,
+`1.5`, `1000` and an empty value are refused. A bad `limit` plus two unknown parameters gives three errors.
+
+**3. Stripping works in both routes.** A handler that returned `ledgerNote`, and rows that carried
+`rawPayload`, produce responses without them. A repository bug (`minor` as a number) is a
+`500 INTERNAL_ERROR` with no detail, and the log says "the response did not match its schema".
+
+**4. The generated OpenAPI** (3.1.0, 3 paths, valid under `@apidevtools/swagger-parser`): the request body
+equals `z.toJSONSchema(schema, {io: "input"})` without `$schema`; `minor` is a string; `limit` is
+documented as a digit string (`^\d{1,3}$`), because that is what arrives; every problem response lists
+the contract's error codes and the contract's required keys. `z.guid()` is emitted with `format: "uuid"`
+(Findings, ADR 0016).
+
+**5. Uploads.** With the tests' 1 MiB limit (the default is 25 MiB), exactly 1 MiB passes and 1 MiB plus
+one byte is `413 FILE_TOO_LARGE`. A 2 MiB file passes under the default. A `.json` file with
+`application/json` is accepted; a `.csv` name claiming JSON, or the reverse, is `415`. A second file, a sixth
+field, a field over 1 KiB and a repeated field are `422` with `TOO_MANY_FILES`, `TOO_MANY_FIELDS`,
+`FIELD_TOO_LONG` and `DUPLICATE_FIELD`. A wrong extension, a wrong MIME type, no extension and a JSON
+request body are `415`. A missing file and a missing account are reported together. A body cut mid-stream or
+without its closing boundary is `422`, not `500`. After any rejection the next upload works.
+
+**6. Early stop, measured on a real socket (127.0.0.1).** A client streaming a 128 MiB file had sent less
+than 16 MiB when the `413` arrived, with and without `Content-Length` (about 4 MiB in the author's runs).
+A `.exe` with a bogus MIME type got its `415` just as early. Before the `limit`-event fix the same client
+had sent all 256 MiB first. The loopback file passed 15 runs in a row on Linux. On Windows the client got `ECONNRESET` before it could
+read the answer, so the test accepts either the status or a reset, and checks that the server still works
+afterwards (ADR 0016, 3E, Findings). `inject()` cannot show any of this.
+
+### Breakages the tests caught
+
+Each was applied to the code in a scratch copy and made at least one test fail: no destroy on the `limit`
+event (2 tests), no `.strict()` on the request body, no `Connection: close` on `413`, ignoring `params.keys`, not
+wrapping parser errors, no file-type check before reading, no serializer compiler, no validator compiler,
+the `REQUIRED` mapping switched off (3 tests) and `.json` removed from the allowed types (1 test). Removing `Connection: close` fails only the header
+assertion: Node adds it itself when it did not read the body, so the explicit header is belt and braces.
+
+### What 3E does not prove
+
+- **CI.** The owner's run on Windows passed every pnpm suite, including lint (15 Dec 2026). The hosted
+  pipeline (T0.5) has not run this change, and the Node version of the owner's run was not recorded.
+- **The early stop behind Caddy.** The loopback test talks to the API directly. A proxy may buffer a
+  request body before the API sees it. Caddy's behaviour with large uploads is not tested.
+- **Whether a client can READ the 413.** On Linux loopback it did; on Windows loopback it got a reset
+  instead. Browsers and Caddy are untested, so the UI must not depend on it.
+- **Real content.** The type check trusts the file name and MIME type the client sent. Nothing parses,
+  decodes or scans the CSV.
+- **The multipart form in OpenAPI.** Known gap (answer 4 and ADR 0016).
+- **Other multipart edge cases:** nested or `filename*=` names, very many parts in one chunk, slow clients
+  and timeouts.
+- **A client that stops reading the response** while still sending.
+
+### For the slice that moves `apps/api` to the provider
+
+See ADR 0016, 3E, "Consequences": four code changes. Decided on 15 Dec 2026: the upload field-error codes
+and `REQUIRED` (now in BACKEND_CONTRACT 1.1) and the 25 MiB default. The change is task T0b.15 in
+BUILD_PLAN (2.5h, before S1).
+
+### For T0b.14 (3E)
+
+Status: ready to apply. T0b.14 should make these edits and close the items.
+
+- ARCHITECTURE.md section 12: `fastify-type-provider-zod` becomes "Verified (15 Dec 2026, tests)" with the
+  7.0.0 set above; `@fastify/swagger` and `@fastify/multipart` leave the "Unverified" row (rate-limit left it in 3C).
+  Add: Fastify's `bodyLimit` does not apply to multipart routes; busboy needs its `limit` event, not
+  `truncated`, to stop early; `isResponseSerializationError` throws on a primitive.
+- ARCHITECTURE.md line "Settled in T0.6": add a "Settled in T0b.5" sentence with the pinned set and decision 2.
+- ARCHITECTURE.md section 9, scenarios 6 to 8: mark passed, and scenario 8's "no network" with the one
+  loopback exception.
+- BUILD_PLAN.md: T0b.5 is ticked (15 Dec 2026), with "Done in ADR 0016 (part 3E), evidence in
+  `spikes/spike-3-fastify/RESULT.md`" in its Build line.
+- BACKEND_CONTRACT.md: the upload field-error codes and `REQUIRED` are already added (3E). S3 confirms
+  the 25 MiB upload default against real files.

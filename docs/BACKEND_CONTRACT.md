@@ -41,7 +41,7 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 }
 ```
 
-`errors` is present for validation failures and field-level problems. A field error's `code` is an upper-case word: the API uses `UNKNOWN_PARAMETER` and `INVALID_CURSOR` itself, and the validator's own (`REQUIRED`, `TOO_BIG` and so on) for the rest. `current` carries the latest resource on `VERSION_CONFLICT`. Human text lives in `detail`, but the UI branches on `code` only.
+`errors` is present for validation failures and field-level problems. A field error's `code` is an upper-case word: the API uses `UNKNOWN_PARAMETER`, `INVALID_CURSOR`, `REQUIRED` (the value is missing, as against present and wrong) and, for uploads, `TOO_MANY_FILES`, `TOO_MANY_FIELDS`, `FIELD_TOO_LONG` and `DUPLICATE_FIELD` itself, and the validator's own (`INVALID_TYPE`, `TOO_BIG` and so on) for the rest. `current` carries the latest resource on `VERSION_CONFLICT`. Human text lives in `detail`, but the UI branches on `code` only.
 
 ### 1.2 Error code catalogue
 
@@ -63,7 +63,7 @@ This document does three things: (1) fixes the HTTP contract the frontend will b
 | `CURRENCY_MISMATCH` | 422 | Items in different currencies | Field error |
 | `RECORD_DUPLICATE` | 409 | Internal payment with an existing external id | "Already recorded as ORD-1001." with a link |
 | `DUPLICATE_FILE` | 409 | Same content already imported (not voided) | "This file was already imported on <time> (IMP-0004). Nothing was added." |
-| `FILE_TOO_LARGE` | 413 | Over the upload limit, or any request body over its route's limit | Wizard error |
+| `FILE_TOO_LARGE` | 413 | Over the upload limit (default 25 MiB, ADR 0016 part 3E; confirmed in S3), or any request body over its route's limit | Wizard error |
 | `UNSUPPORTED_FILE_TYPE` | 415 | Not CSV or JSON, or any request with a content type its route does not accept | Wizard error |
 | `IMPORT_MAPPING_INVALID` | 422 | Required columns unmapped or unparseable | Mapping step highlights columns |
 | `EXCEPTION_ALREADY_RESOLVED` | 409 | Action on a resolved exception that requires an open one | Conflict banner |

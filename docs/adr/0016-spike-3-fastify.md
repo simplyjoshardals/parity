@@ -1,6 +1,6 @@
 # ADR 0016: Spike 3, Fastify API, raw-body webhooks and cross-process auth
 
-Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Part 3D accepted, 13 Dec 2026 (task T0b.4). Parts 3E and 3F add their own sections.
+Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Part 3D accepted, 13 Dec 2026 (task T0b.4). Part 3E accepted, 15 Dec 2026 (task T0b.5). Part 3F adds its own section.
 
 Evidence and test mapping: `spikes/spike-3-fastify/RESULT.md`.
 
@@ -268,3 +268,142 @@ rewrite and leans on Caddy alone. The Origin check with a cookie present, and fo
 - `pnpm -r typecheck` now also runs `next typegen && tsc --noEmit` for `spike-3-next`.
 - The Origin check from 3B has one real-server answer (RESULT.md, 3D, answer 5).
 - Open for T0b.14: RESULT.md, "For T0b.14 (3D)".
+
+
+## 3E. Contracts, uploads and tests (T0b.5)
+
+Scenarios 6 and 7, and scenario 8 for both. Code: `spikes/spike-3-fastify/src/{problem-map,contract-plugin,upload-plugin,contract-app}.ts`.
+Evidence: `spikes/spike-3-fastify/RESULT.md`.
+
+### Decisions
+
+1. **Versions, exact in the catalog** (the newest release at least 14 days old on 15 Dec 2026):
+   `fastify-type-provider-zod` 7.0.0 (24 Jun 2026; peers `fastify ^5.5`, `zod >=4.1.5`,
+   `@fastify/swagger >=9.5.1`, `openapi-types ^12.1.3`), `@fastify/swagger` 9.9.5 and
+   `@fastify/multipart` 10.1.9 (both 16 Nov 2026), and `openapi-types` 12.1.3 (a peer the provider
+   needs, so it is a direct dependency). Skipped as too new: multipart 10.1.10 (12 Dec), swagger 9.9.6
+   and 9.10.0. With the existing `fastify` 5.12.8 and `zod` 4.6.7 they install as one set with a single
+   copy of Zod (the provider checks `instanceof` against Zod's own classes, so two copies would break it).
+2. **Zod replaces Ajv for both directions.** On the root instance, before any route:
+   `setValidatorCompiler(validatorCompiler)` and `setSerializerCompiler(serializerCompiler)`. That
+   closes both ADR 0006 findings: no coercion (a JSON number for `minor` is refused, through a route)
+   and every failing field is reported, not the first.
+3. **One problem mapper for every failure** (`problem-map.ts`), total over any thrown value, with the
+   contract's `ERROR_STATUS` as the only source of status codes. It is spike-local, because spikes never
+   import the app. The provider's validation errors are shaped differently from the Ajv ones that
+   `apps/api/src/plugins/errors.ts` reads, so that plugin needs these changes when `apps/api` adopts the
+   provider (listed in Consequences).
+4. **Two contract routes, using schemas from `@parity/contracts` unchanged.**
+   `POST /api/v1/spike/amounts` (body and response `MoneySchema`) and `GET /api/v1/spike/records`
+   (`PaginationQuerySchema`, `pageOf(RecordRowSchema)`). The build text says one route; the GET was
+   added because a query string through `.transform().pipe()` and `.default()` is the likeliest place for
+   the provider and the OpenAPI conversion to disagree with the schema.
+5. **A shared object schema used as a request body must be made strict at the route.**
+   `MoneySchema` is a plain `z.object`, which strips unknown keys (right for a response). The request
+   uses `MoneySchema.strict()`, and a stray key is then reported by its own name as `UNKNOWN_PARAMETER`.
+6. **The upload route** is its own plugin, not wrapped in `fastify-plugin`, so the multipart parser exists
+   only there (a test shows `POST /spike/amounts` still refuses `multipart/form-data`). The file is read
+   as a stream, counted and hashed, never held. Rules, each with a test:
+   - Limits, recommended defaults (BACKEND_CONTRACT names `FILE_TOO_LARGE` but gives no size): file
+     25 MiB (a few hundred thousand rows of a settlement or bank export, and the file is streamed so it
+     costs no memory), 1 file, 5 text fields, 1 KiB per field, and `parts` set to files plus fields. S3
+     confirms the size against real files. The tests use a 1 MiB limit to stay fast, and one test covers
+     the defaults.
+   - The claimed type is checked when the file part ARRIVES, so a wrong file is refused before any of
+     its bytes are read. Allowed: `.csv` with `text/csv`, or `.json` with `application/json` (an import is
+     CSV or JSON, BACKEND_CONTRACT section 3). Name and MIME type must agree. Both are client claims; the
+     import slice must still parse the content.
+   - The size limit is enforced from busboy's `limit` event, which destroys the file stream with the
+     problem. Checking `truncated` while iterating is not enough (Findings).
+   - A text field that is too long, sent twice, or not in the schema is a field error. A second file is
+     refused. All of these are `422 VALIDATION_FAILED` with a field-error `code`, so the contract's code
+     table gains no entry. A missing file is `REQUIRED` at `file`.
+   - Anything thrown while READING the form that is not ours or Fastify's (`FST_` code) is turned into a
+     `422` "The upload could not be read." and the real error goes to the log.
+   - A `413` carries `Connection: close`, so a client that is still sending is told to stop.
+7. **OpenAPI.** `@fastify/swagger` is registered before the routes, as OpenAPI 3.1.0, with the provider's
+   `jsonSchemaTransform`. Tests compare the generated request body with `z.toJSONSchema(schema,
+   {io: "input"})`, check that `limit` is documented as the digit string it arrives as, and that every
+   problem response lists the contract's own error codes. The generated document also validates as
+   OpenAPI 3.1 with `@apidevtools/swagger-parser` (a one-off run, not a dependency).
+8. **Scenario 8 holds for every flow except one.** Everything runs through `inject()` and no test opens a
+   port, and each test asserts `server.listening` is `false`. The exception is
+   `upload.loopback.test.ts`: `inject()` pushes a whole stream into the server whatever the server does, so
+   it cannot show that an oversize upload stops being READ. That one test listens on `127.0.0.1` with an
+   OS-chosen port. Nothing leaves the machine.
+
+9. **A missing value is `REQUIRED`, a wrong one keeps Zod's code.** Zod has no `required` code: a missing
+   value is `invalid_type` with a message ending "received undefined". BACKEND_CONTRACT section 1.1 names
+   `REQUIRED` and the UI shows "Required" and "Invalid" differently, so the mapper turns that one case into
+   `REQUIRED`. It reads Zod's message, which is why Zod is pinned exactly; a test fails if a new version
+   words it differently. `null` and a number stay `INVALID_TYPE`.
+
+### Findings
+
+- **An oversize upload was read to the end before the first fix.** With a real client, the `413` arrived
+  only after all 256 MiB had been sent, with or without a declared length. busboy ends the file stream
+  only when the whole part has arrived and may deliver no further chunk to check `truncated` on. Using its
+  `limit` event stops it: on Linux the `413` now arrives after about 4 MiB of 256 MiB (client-side
+  count, which includes socket buffers), in both modes. The same applies to a wrong file type (`415`).
+- **The client may not be able to read that `413`.** On the author's Windows machine the same loopback
+  test failed with `read ECONNRESET`: the server stops reading and closes the connection while unread
+  bytes are queued, TCP answers with a reset, and the reset can reach the client before it has read the
+  response. (This is the likely cause, not confirmed beyond the symptom.) The upload is still cut short,
+  so the loopback test accepts either a `413`/`415` or a reset, and checks that the server still serves a
+  normal upload afterwards. The status code itself is proved by the `inject()` tests.
+- **Fastify's `bodyLimit` does not apply to the multipart route.** A file of exactly 1 MiB, whose request
+  body is larger than the 1 MiB default `bodyLimit`, is accepted (test "accepts a file of exactly the
+  limit"), a 2 MiB file passes under the 25 MiB default, and a body declared at 64 MiB reached the handler. The multipart limits are the only bound, so
+  they must be set deliberately.
+- **A body that ends early was a `500`.** `@fastify/busboy` throws a plain `Error` with no code and no
+  status ("Unexpected end of multipart data"). Fixed in the route (Decision 6) and tested twice.
+- **`isResponseSerializationError` from the provider throws a `TypeError` on a primitive** (it reads
+  `'method' in value`). The mapper checks for an object first; a test records the library behaviour.
+- **The provider's errors:** `keyword` is the lowercase Zod issue code, unknown keys are in `params.keys`,
+  `instancePath` is `/a/0/b` (root is `/`), and the failing part is `error.validationContext`.
+- **Gap: a multipart route has no request body in OpenAPI.** `consumes: ["multipart/form-data"]` alone
+  produces none, so a generated client would not know the form fields. Recorded by a test that must be
+  changed when this is solved.
+- **The document says errors are `application/json`; the server sends `application/problem+json`.** The
+  response schema is attached per status code, and Fastify gives no per-status content type here. A client
+  generated from the document may mishandle the media type of an error. Not changed.
+- **The problem schema is repeated in full under every error status** (the document has an empty
+  `components.schemas`). Registering `ProblemSchema` with an id would make it one `$ref`. Not changed.
+- **`z.guid()` is documented as `format: "uuid"`** next to its permissive pattern. A client generated from
+  the document and enforcing `format` could refuse an id Postgres accepted. Not changed here.
+- **Zod has no `REQUIRED` code.** A missing field arrives as `invalid_type`. Handled by Decision 9.
+
+### Not in 3E
+
+The OpenAPI page (Swagger UI) and the Helmet exception that ADR 0006 expected here: 3E produces the
+document only, and the page waits for the slice that serves it. A multipart body in OpenAPI. Reading,
+sniffing or storing the CSV, and the real size limits (import slice). Authentication, the
+`Idempotency-Key` header and rate limiting on these routes. A CI step that fails when the committed
+OpenAPI is stale (ARCHITECTURE.md says it is not there yet). Moving `apps/api` to the provider. Running
+the hosted CI on this change. The author's own run was a scratch install on Node 22.23.5; the
+owner's run on Windows (15 Dec 2026) passed every pnpm suite, including lint.
+
+### Consequences
+
+- `pnpm-lock.yaml` changes (four new dependencies on the spike) and must be committed, because CI
+  installs with `--frozen-lockfile`.
+- `pnpm test` now also runs 79 new tests in `spikes/spike-3-fastify/test` (no database). One of them,
+  `upload.loopback.test.ts`, listens on `127.0.0.1`.
+- `pnpm --filter @parity/spike-3 openapi` prints the generated document.
+- For the import screen: do not rely on reading a `413` for an oversize file (see the Windows finding).
+  Check the size in the browser before uploading, and treat a network error during an upload as "did not
+  go through, the file may be too large". A server that drains a bounded amount of the body before closing
+  would make the `413` more reliable; that trade (bandwidth against a clear error) belongs to the import
+  slice. Whether Caddy changes any of this is untested.
+- When `apps/api` adopts the type provider, these are the changes (none made here):
+  1. `plugins/errors.ts` reads `hasZodFastifySchemaValidationErrors`, takes the field code from `keyword`
+     in upper case, takes unknown keys from `params.keys`, and the part from `validationContext`.
+  2. `field-errors.ts` keeps its notation; its input becomes the provider's items.
+  3. Request schemas that reuse a response object schema are made `.strict()` at the route.
+  4. The mapper guards `isResponseSerializationError` and maps `413`, `415` and the multipart `FST_`
+     codes as in `problem-map.ts`, and sends `Connection: close` on `413`.
+- Decided 15 Dec 2026: the upload field-error codes `TOO_MANY_FILES`, `TOO_MANY_FIELDS`, `FIELD_TOO_LONG`
+  and `DUPLICATE_FIELD` are now in BACKEND_CONTRACT section 1.1, with `REQUIRED` for a missing value
+  (Decision 9); the upload size default is 25 MiB, to be confirmed in S3 (Decision 6).
+- Decided 15 Dec 2026: `apps/api` moves to the provider in T0b.15 (2.5h, added to BUILD_PLAN with the
+  totals updated). S1 depends on all of S0b, so every route from S1 on starts on the provider.

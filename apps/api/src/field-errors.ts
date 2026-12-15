@@ -2,8 +2,9 @@ import type { FieldError } from "./problem.js";
 
 // Turns a failed Zod parse into the `errors[]` of a problem, in the contract's notation
 // (`items[1].recordId`). It reads the issues structurally, so this file does not import Zod.
-// T0b.5 replaces the hand-called parse with the Fastify type provider, which will need the same
-// conversion for the same shape.
+// Adopting the Fastify type provider (proved in T0b.5, ADR 0016 part 3E; done in T0b.15) replaces the
+// hand-called parse. The provider's errors have a different shape, so this file's input changes then; the
+// notation it produces does not.
 
 type IssueLike = {
   readonly path: readonly PropertyKey[];

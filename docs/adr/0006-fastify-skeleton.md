@@ -63,7 +63,9 @@ probes live.
    `DATABASE_URL`, reporting every problem at once. It does not use `parseDatabaseEnv`, which
    also demands `MIGRATION_DATABASE_URL`: the running API must never hold the owner login.
 9. **Helmet keeps its defaults.** This API returns only JSON, so a strict policy costs nothing.
-   The OpenAPI page (T0b.5) will need an exception, in non-production only.
+   The OpenAPI page (T0b.5) will need an exception, in non-production only. Update, T0b.5 (ADR 0016,
+   3E): the spike produced the OpenAPI document but not the page, so the exception waits for the slice
+   that serves it.
 10. **Log redaction** masks `authorization`, `cookie` and `set-cookie` paths. Fastify's default
     request serializer already leaves headers out, so this is a second lock. A test proves it
     works by adding a serializer that keeps headers.
@@ -81,6 +83,11 @@ Measured with `inject()` on Fastify 5.12.8:
 - **The default parser accepts `text/plain`** and passes the string on, so a route that expects an
   object has to validate it, never assume.
 - Fastify's default body limit (1 MiB) applies to every route. Webhooks and uploads set their own.
+
+Update, T0b.5 (ADR 0016, 3E): the first two are closed by `fastify-type-provider-zod` 7.0.0, which
+validates with Zod (no coercion, every failing field reported), proved through routes. The
+`text/plain` case is refused with a field error at path `body`. The body limit does not apply to a
+multipart route: the multipart limits are the only bound there.
 
 ## Not in T0.6
 
