@@ -189,8 +189,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: One route with Zod request and response schemas from `packages/contracts` and the Zod type provider, problem details with a stable `code`, generated OpenAPI, `@fastify/multipart` limits. Done in ADR 0016 (part 3E), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Scenarios 6 to 8 pass. Compatible versions of Fastify, the type provider and Zod recorded.
   - Needs: T0.6, T0.7
-- [ ] **T0b.6. Spike 3F: proxy details and real signed fixtures** (3h) **NEW**
-  - Build: Login rate limit keyed by client IP behind Caddy and Secure cookies behind TLS termination. Open free Paystack and Flutterwave test accounts (see WEEK1_SETUP.md), expose the capture endpoint through a tunnel, generate a Paystack test webhook signing secret, and capture real signed webhooks as byte-exact fixtures.
+- [x] **T0b.6. Spike 3F: proxy details and real signed fixtures** (3h) **NEW**
+  - Build: Login rate limit keyed by client IP behind Caddy and Secure cookies behind TLS termination. Open free Paystack and Flutterwave test accounts (see WEEK1_SETUP.md), expose the capture endpoint through a tunnel, generate a Paystack test webhook signing secret, and capture real signed webhooks as byte-exact fixtures. Done in ADR 0016 (part 3F), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Scenarios 9 and 10 pass. Open questions answered: the Paystack `t.` plus raw-body construction and 300-second window verified on a real capture (including a rotation overlap), the Flutterwave v4 HMAC documentation conflict, and the real dedupe identifiers. Captures are written byte-exact by a small capture endpoint, not copied from a web page.
   - Needs: T0b.1, T0.13
 - [ ] **T0b.7. Spike 1: harness and strategy 1** (3h) **RISKY** **NEW**

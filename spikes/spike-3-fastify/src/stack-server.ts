@@ -17,7 +17,13 @@ const prisma = createSpikePrismaClient(config.databaseUrl);
 // Sign-up stays ON (the default of createAuth): the stack test creates its own user. The database is the
 // throwaway recon_spike3, and T1.1 is where `disableSignUp` is set for the product.
 const auth = createAuth({ prisma, secret: config.secret, baseURL: config.publicOrigin });
-const app = await buildStackApp({ auth, publicOrigin: config.publicOrigin, logger: true });
+const app = await buildStackApp({
+  auth,
+  publicOrigin: config.publicOrigin,
+  logger: true,
+  trustProxy: config.trustProxy,
+  loginLimit: config.loginLimit,
+});
 
 let closing = false;
 async function shutdown(signal: string): Promise<void> {
@@ -45,4 +51,11 @@ try {
 }
 app.log.info(
   `Spike 3D API on ${config.host}:${config.port}. The browser should use ${config.publicOrigin}.`,
+);
+app.log.info(
+  {
+    trustProxy: config.trustProxy.kind === "off" ? "off" : config.trustProxy.addresses,
+    loginLimit: config.loginLimit,
+  },
+  "3F settings (SPIKE_3F_TRUST_PROXY, SPIKE_3F_LOGIN_LIMIT)",
 );

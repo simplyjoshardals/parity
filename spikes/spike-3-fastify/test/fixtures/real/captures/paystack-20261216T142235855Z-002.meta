@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "provider": "paystack",
+  "receivedAt": "2026-12-16T14:22:35.855Z",
+  "method": "POST",
+  "path": "/capture/paystack",
+  "headers": {
+    "host": "unfrosted-festivity-repurpose.ngrok-free.dev",
+    "user-agent": "Paystack/2.0",
+    "content-length": "1304",
+    "accept": "application/json, text/plain, */*",
+    "accept-encoding": "gzip, compress, deflate, br",
+    "content-type": "application/json",
+    "paystack-signature": "t=1797430955,v1=whk_795ed627:5b0d3f1d63d05e7c3a03c6cc7687f4a77d4342373e83685b60bcfd295378435bc435ab048ae3317359aa5bc31b1b03e85e6aae1a8caf273746d458aa7b574a3f,v1=whk_79be6ad9:b8151cc39e7b25b91c7a16f1aceaa50e55cfbcff459105029dbcbb031dfd94a614569f4f2f279a82e76fa6738eb886a7b03e9d97e8a16b542954c695e2990f9d",
+    "traceparent": "00-6b229eab000000000feb46c95363c797-3c252d93b2539588-00",
+    "tracestate": "dd=t.ksr:0.00021;t.tid:6b229eab00000000;t.dm:-1;s:0;p:3c252d93b2539588",
+    "x-datadog-parent-id": "4333920328789235080",
+    "x-datadog-sampling-priority": "0",
+    "x-datadog-tags": "_dd.p.tid=6b229eab00000000,_dd.p.ksr=0.00021",
+    "x-datadog-trace-id": "1147088360597342103",
+    "x-forwarded-for": "52.31.139.75",
+    "x-forwarded-host": "unfrosted-festivity-repurpose.ngrok-free.dev",
+    "x-forwarded-proto": "https",
+    "x-paystack-integration-id": "2160322",
+    "x-paystack-signature": "5eacc931b444afa472fcad033abe7fb19138259bee143ac97ae97f6329cb15da31bdea776008750e38b4d090d35b25a1ffe2a85a71b6bd08ddbb96146ca7c2c2"
+  },
+  "bodyBytes": 1304,
+  "bodySha256": "0b0b6d37b833d74e509dfedc8a732ac2fe2746b9e791ae362deead865f86f1cc"
+}

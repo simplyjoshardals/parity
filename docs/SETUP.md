@@ -187,17 +187,17 @@ pnpm --filter @parity/worker start       # writes a heartbeat every 10 seconds; 
   except `shutdown.db.test.ts`; `pnpm test` runs the rest.
 - ADR: `docs/adr/0015-worker-heartbeat.md`.
 
-## Spike 3 (T0b.1 to T0b.4)
+## Spike 3 (T0b.1 to T0b.6)
 
 ```bash
 pnpm install                                   # commit the lockfile change (3A to 3D all add to it)
 pnpm --filter @parity/spike-3 typecheck
-pnpm exec vitest run spikes/spike-3-fastify    # 169 tests, no database, no Docker (79 more skip, see 3B and 3D)
+pnpm exec vitest run spikes/spike-3-fastify    # no database, no Docker: the database, stack and proxy tests skip themselves (3B, 3D, 3F)
 ```
 
 - Spike 3A (raw-body HMAC for Paystack webhooks) lives in `spikes/spike-3-fastify`. Its tests use
-  `inject()` and sign every delivery themselves with fake secrets: nothing here is a real Paystack
-  capture (that is T0b.6) and none of them reads an environment variable.
+  `inject()` and sign every delivery themselves with fake secrets: nothing in 3A is a real Paystack
+  capture and none of its tests reads an environment variable. The real captures are 3F (below).
 - `pnpm test` at the root runs the same tests, so CI covers the spike with no workflow change.
 - What was proven, what was not, and the versions: `spikes/spike-3-fastify/RESULT.md`.
 - ADR: `docs/adr/0016-spike-3-fastify.md`.
@@ -299,7 +299,7 @@ pnpm --filter @parity/spike-3 test:stack       # terminal 4: 12 tests; reads SPI
 - A `502` is the same problem as in "Single origin" above. Set `SPIKE_3D_API_HOST=0.0.0.0` in `.env` and restart
   `stack:serve`. **That opens the spike API to your network**, with sign-up on, so stop it when you are done.
 - `test:stack` prints `[3D observation]` lines. They record what the stack did and do not pass or fail it.
-  The `proxy-info` line matters most for T0b.6. On the Windows run `ip` was `127.0.0.1` and `forwardedFor` was
+  The `proxy-info` line mattered most for T0b.6 (answered in 3F). On the Windows run `ip` was `127.0.0.1` and `forwardedFor` was
   `172.19.0.1` (`RESULT.md`, 3D, answer 6).
 - Without `SPIKE_3D_STACK_URL` the stack test skips itself, so `pnpm test` and CI never need Docker. Set it in
   `.env` and not in your shell: `pnpm test` does not read `.env`, and a variable exported in the shell would
@@ -325,8 +325,128 @@ pnpm --filter @parity/spike-3 test:stack       # terminal 4: 12 tests; reads SPI
 
 - The page is `spikes/spike-3-next/app/page.tsx`; the logic is in `lib/me.ts` and `lib/view.ts`, with its tests in
   `spikes/spike-3-next/test`. The live API is `src/stack-server.ts` in `spikes/spike-3-fastify`.
-- `trustProxy` is off and the login limiter is off in this stack on purpose (ADR 0016, 3D, decision 4).
+- `trustProxy` is off and the login limiter is off in this stack on purpose (ADR 0016, 3D, decision 4). 3F turns both on, with
+  environment variables set in the shell of the `stack:serve` terminal and not in `.env`.
 - What was proven, what was not, and the measured behaviour: `spikes/spike-3-fastify/RESULT.md` (3D).
+
+### 3F: proxy details and real signed fixtures (T0b.6)
+
+Two parts. **Part 1** (scenario 9) runs the 3D API behind a Caddy that ends TLS, with the proxy named and the
+login limit on. It needs Docker and the 3B database, and no accounts. **Part 2** (scenario 10) captures real
+signed webhooks from Paystack and Flutterwave test mode. It needs your test accounts and a tunnel, and it is
+the part only you can do.
+
+3F passed on 16 Dec 2026 (`test:proxy` 6 of 6, `real-fixtures.test.ts` 46 of 46, both on your machine), and T0b.6 is
+ticked in `BUILD_PLAN.md`. The steps below stay for anyone who needs to capture again, for example when a provider
+changes what it sends.
+
+```bash
+pnpm install                                   # no new dependency: the lockfile does not change
+pnpm typecheck
+pnpm test                                      # no database, no Docker. The proxy tests skip themselves; the real-fixtures tests run over the committed captures
+```
+
+#### Part 1: TLS, a named proxy and the login limit (scenario 9)
+
+The 3B database and the `.env` lines from 3D are assumed (`stack:prepare` has been run). Ports: API 4100 (as in
+3D) and Caddy 8443. Set the first three variables in the shell and not in `.env`, or they change the 3D stack.
+
+```powershell
+# Terminal 1: the API, told its public origin is https, with the proxy named and the limiter on.
+$env:SPIKE_3D_PUBLIC_ORIGIN = "https://localhost:8443"
+$env:SPIKE_3F_LOGIN_LIMIT = "on"
+$env:SPIKE_3F_TRUST_PROXY = "127.0.0.1"
+pnpm --filter @parity/spike-3 stack:serve
+
+# Terminal 2: Caddy with TLS, as its own Compose project, then its local CA certificate (a public file).
+docker compose -f spikes/spike-3-fastify/proxy/compose.tls.yml up -d
+docker compose -f spikes/spike-3-fastify/proxy/compose.tls.yml cp proxy:/data/caddy/pki/authorities/local/root.crt "$env:TEMP\parity-spike-3f-root.crt"
+```
+
+Then put these two lines in `.env` (see `.env.example`), with the real path of the file you just copied, and run the
+test (terminal 3):
+
+```bash
+# SPIKE_3F_TLS_URL=https://localhost:8443
+# SPIKE_3F_CA_FILE=C:\Users\you\AppData\Local\Temp\parity-spike-3f-root.crt
+pnpm --filter @parity/spike-3 test:proxy       # 6 tests
+```
+
+- **The address in `SPIKE_3F_TRUST_PROXY`** is the address the API sees Caddy at. On Docker Desktop for Windows it was
+  `127.0.0.1` in 3D. On Linux it is the Compose network's gateway (`172.x.0.1`). If it is wrong, the test names the
+  right one in its failure message: "Start stack:serve with SPIKE_3F_TRUST_PROXY=...". Never use `true`, `*` or a number:
+  the API refuses to start, and the reasons are in ADR 0016, 3F.
+- A rerun within a minute of the last one waits for the login limit to reset (up to about 70 seconds, with a
+  line saying so). That is the limiter working, not a hang.
+- `test:proxy` prints `[3F observation]` lines. They record what the stack did and do not pass or fail it. Copy them
+  into `RESULT.md` (3F). One of them says whether the peer and the client address were the same here; if so, this
+  run could not show `request.ip` moving off the peer, and that stays unproven until the hosted proxy (T0b.13).
+- To stop: `Ctrl+C` in terminal 1, `docker compose -f spikes/spike-3-fastify/proxy/compose.tls.yml down` (add `-v` to
+  also throw away the local CA, after which the certificate file must be copied again), and close the PowerShell
+  window or `Remove-Item Env:SPIKE_3D_PUBLIC_ORIGIN, Env:SPIKE_3F_LOGIN_LIMIT, Env:SPIKE_3F_TRUST_PROXY`.
+
+**In the browser** (the one claim a script cannot make). While Part 1 is running, open `https://localhost:8443/api/v1/me`.
+The browser warns that the certificate is not trusted: it comes from Caddy's own CA, on purpose. Continue anyway.
+
+1. The page shows the 401 problem. Open DevTools.
+2. In the Console, sign up (change the email if you run this twice):
+   `await fetch('/api/auth/sign-up/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'TLS Spike', email: 'tls@example.com', password: 'correct horse battery' }) }).then(r => r.status)`
+   It prints `200`.
+3. Application > Cookies > `https://localhost:8443`: one cookie, named **`__Secure-better-auth.session_token`** (not
+   `better-auth.session_token`), with `HttpOnly` and `Secure` ticked, `SameSite` Lax, Path `/`, and no Domain.
+4. `await fetch('/api/v1/me').then(r => r.json())` prints the user.
+5. Run six sign-ins with a wrong password:
+   `for (let i = 0; i < 6; i++) console.log((await fetch('/api/auth/sign-in/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nobody@example.com', password: 'wrong password here' }) })).status)`
+   It prints `401` four times, then `429` (the sign-up in step 2 used one of the five).
+
+If step 3 shows no cookie, write down the browser and what DevTools says about it. That is a finding, not a failure of the notes.
+
+#### Part 2: real signed webhooks (scenario 10)
+
+Do this once you have the two test accounts (`WEEK1_SETUP.md`, which is not in the repo snapshot this was written from, has
+the account steps). Use **test mode only**, and a **made-up customer** (for example `spike3f@example.com`): a captured body
+cannot be scrubbed, because scrubbing breaks the signature, and it is committed.
+
+1. Make a token and start the capture endpoint (terminal 1). It listens on `127.0.0.1:4300` and writes to
+   `spikes/spike-3-fastify/test/fixtures/real/captures`.
+   ```powershell
+   node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'))"
+   # put it in .env as SPIKE_3F_CAPTURE_TOKEN=<that value>
+   pnpm --filter @parity/spike-3 capture:serve
+   ```
+2. Open a tunnel to it (terminal 2), with any tunnel you like, for example `cloudflared tunnel --url http://127.0.0.1:4300` or
+   `ngrok http 127.0.0.1:4300`. Neither has been tried here. **The endpoint is open to the internet while the tunnel is up**:
+   the token in the path is all that keeps strangers out (a wrong one gets 404), it caps each body at 1 MiB and the folder at
+   200 captures, and it never logs a body or a signature. Stop the tunnel when you are done.
+3. **Paystack, test mode.** Set the webhook URL to `https://<tunnel-host>/capture/paystack/<token>` and generate a webhook
+   signing secret (a `whsec_...` value; the API secret key `sk_test_...` is a different thing and is never committed). Then:
+   - make a test payment: a `charge.success` arrives, carrying `Paystack-Signature`;
+   - **rotate** the signing secret with an overlap (1 hour is enough), and make another payment: that delivery carries two `v1`
+     entries. Keep BOTH secrets, the old and the new;
+   - **resend** one delivered event from Paystack (the dashboard's event log, or the Events API): the same event arrives a second time.
+4. **Flutterwave, test mode.** Set the webhook URL to `https://<tunnel-host>/capture/flutterwave/<token>` and a secret hash
+   of your choosing (a long random string). Make a test payment: a `charge.completed` arrives. A v4 account sends
+   `flutterwave-signature`; a v3 one sends `verif-hash`. Capture a v3 one too if you will support v3.
+5. Stop the tunnel and the endpoint. Create `spikes/spike-3-fastify/test/fixtures/real/secrets.json` (the format is in the folder's
+   `README.md`) with the Paystack signing secret(s) and the Flutterwave secret hash, then format it:
+   `pnpm exec prettier --write spikes/spike-3-fastify/test/fixtures/real/secrets.json`.
+6. Run the checks, and keep the output:
+   ```powershell
+   $env:SPIKE_3F_OBSERVE = "1"; pnpm --filter @parity/spike-3 exec vitest run real-fixtures.test.ts; Remove-Item Env:SPIKE_3F_OBSERVE
+   ```
+   Every test should pass. "has every kind of capture T0b.6 asks for" lists what is still missing. If a test about the Flutterwave
+   header fails, that is the answer to the v4 documentation conflict and the verifier must change; tell me, and do not edit a
+   capture. To also check the deprecated `X-Paystack-Signature`, put your `sk_test_...` key in `.env` as
+   `SPIKE_3F_PAYSTACK_SECRET_KEY` first.
+7. **Make the committed secrets dead.** Revoke or rotate every secret in `secrets.json` in its dashboard, then delete
+   `SPIKE_3F_CAPTURE_TOKEN` from `.env` and commit `spikes/spike-3-fastify/test/fixtures/real`. Do not convert line endings in
+   those files. `.gitattributes` in that folder stops git doing it, and the tests notice if it happened.
+8. Copy the `[3F observation]` lines into `RESULT.md` (3F, "Answers"), then tick T0b.6 in `BUILD_PLAN.md`.
+
+- What was proven, what was not, and the measured behaviour: `spikes/spike-3-fastify/RESULT.md` (3F). The decisions: ADR 0016, 3F.
+- The captures are real, the checks over them are `test/real-fixtures.test.ts`. The same checks run over made-up captures in
+  `test/real-fixtures.synthetic.test.ts`, which proves the capture endpoint keeps bytes exactly and the checks work.
+
 
 ## Layout
 

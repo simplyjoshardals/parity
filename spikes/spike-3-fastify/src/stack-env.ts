@@ -9,12 +9,21 @@
 //   SPIKE_3D_PUBLIC_ORIGIN   the origin the BROWSER sees, i.e. Caddy's. Default http://localhost:8081
 //   SPIKE_3D_API_HOST        where the API listens. Default 127.0.0.1
 //   SPIKE_3D_API_PORT        Default 4100 (the dev API is 4000, so both can run)
+// 3F (T0b.6) adds two, both off unless set, so the 3D stack behaves exactly as before:
+//   SPIKE_3F_TRUST_PROXY     the proxy's address as the API sees it (trust-proxy.ts). Default off.
+//   SPIKE_3F_LOGIN_LIMIT     on or off. Turns the login rate limit on. Default off.
 import { assertAuthOptions, SECRET_MIN_LENGTH } from "./auth.js";
 import {
   describeSpikeDatabaseUrlError,
   parseSpikeDatabaseUrl,
   type SpikeDatabaseUrlError,
 } from "./env.js";
+import {
+  describeTrustProxyProblem,
+  parseTrustProxy,
+  type TrustProxy,
+  type TrustProxyProblem,
+} from "./trust-proxy.js";
 
 export const DEFAULT_PUBLIC_ORIGIN = "http://localhost:8081";
 export const DEFAULT_API_HOST = "127.0.0.1";
@@ -27,9 +36,18 @@ export type StackConfig = {
   readonly publicOrigin: string;
   readonly host: string;
   readonly port: number;
+  /** 3F. Which proxy `request.ip` may believe. `off` unless `SPIKE_3F_TRUST_PROXY` names one. */
+  readonly trustProxy: TrustProxy;
+  /** 3F. Whether the login rate limit is on. */
+  readonly loginLimit: boolean;
 };
 
 export type StackEnvError =
+  | {
+      readonly kind: "trust_proxy";
+      readonly problem: TrustProxyProblem;
+      readonly position: number;
+    }
   | { readonly kind: "database"; readonly error: SpikeDatabaseUrlError }
   | { readonly kind: "missing"; readonly variable: string }
   | { readonly kind: "invalid"; readonly variable: string; readonly reason: string };
@@ -108,7 +126,23 @@ export function parseStackEnv(env: Env): StackEnvResult {
     });
   }
 
-  if (errors.length > 0 || !database.ok || secret === undefined) return { ok: false, errors };
+  const trust = parseTrustProxy(read(env, "SPIKE_3F_TRUST_PROXY"));
+  if (!trust.ok) {
+    errors.push({ kind: "trust_proxy", problem: trust.problem, position: trust.position });
+  }
+
+  const limitText = read(env, "SPIKE_3F_LOGIN_LIMIT")?.toLowerCase();
+  if (limitText !== undefined && limitText !== "on" && limitText !== "off") {
+    errors.push({
+      kind: "invalid",
+      variable: "SPIKE_3F_LOGIN_LIMIT",
+      reason: "expected on or off.",
+    });
+  }
+
+  if (errors.length > 0 || !database.ok || secret === undefined || !trust.ok) {
+    return { ok: false, errors };
+  }
 
   return {
     ok: true,
@@ -118,12 +152,16 @@ export function parseStackEnv(env: Env): StackEnvResult {
       publicOrigin: new URL(originText).origin,
       host,
       port,
+      trustProxy: trust.trust,
+      loginLimit: limitText === "on",
     },
   };
 }
 
 export function describeStackEnvError(error: StackEnvError): string {
   switch (error.kind) {
+    case "trust_proxy":
+      return describeTrustProxyProblem(error.problem, error.position, "SPIKE_3F_TRUST_PROXY");
     case "database":
       return describeSpikeDatabaseUrlError(error.error);
     case "missing":

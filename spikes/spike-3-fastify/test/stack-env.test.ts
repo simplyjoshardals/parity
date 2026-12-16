@@ -30,6 +30,8 @@ describe("parseStackEnv", () => {
         publicOrigin: DEFAULT_PUBLIC_ORIGIN,
         host: DEFAULT_API_HOST,
         port: DEFAULT_API_PORT,
+        trustProxy: { kind: "off" },
+        loginLimit: false,
       },
     });
   });
@@ -190,5 +192,55 @@ describe("parseStackUrl", () => {
     ]) {
       expect(parseStackUrl(value), value).toEqual({ ok: false, reason: "not_an_origin" });
     }
+  });
+});
+
+describe("parseStackEnv, 3F settings (T0b.6)", () => {
+  it("reads the proxy and the limiter, and both are off when unset", () => {
+    expect(parseStackEnv(VALID)).toMatchObject({
+      ok: true,
+      config: { trustProxy: { kind: "off" }, loginLimit: false },
+    });
+    expect(
+      parseStackEnv({
+        ...VALID,
+        SPIKE_3F_TRUST_PROXY: "127.0.0.1, 172.16.0.0/12",
+        SPIKE_3F_LOGIN_LIMIT: "ON",
+      }),
+    ).toMatchObject({
+      ok: true,
+      config: {
+        trustProxy: { kind: "addresses", addresses: ["127.0.0.1", "172.16.0.0/12"] },
+        loginLimit: true,
+      },
+    });
+  });
+
+  it("reads blank values as unset, as a .env line `NAME=` means", () => {
+    expect(
+      parseStackEnv({ ...VALID, SPIKE_3F_TRUST_PROXY: "", SPIKE_3F_LOGIN_LIMIT: " " }),
+    ).toMatchObject({ ok: true, config: { trustProxy: { kind: "off" }, loginLimit: false } });
+  });
+
+  it.each(["true", "*", "1", "0.0.0.0/0", "nginx"])(
+    "refuses SPIKE_3F_TRUST_PROXY=%s, with a message that names the variable and not the value",
+    (value) => {
+      const errors = errorsOf({ ...VALID, SPIKE_3F_TRUST_PROXY: value });
+      expect(errors).toHaveLength(1);
+      const message = describeStackEnvError(errors[0] as StackEnvError);
+      expect(message).toContain("SPIKE_3F_TRUST_PROXY");
+      if (value.length > 3) expect(message).not.toContain(value);
+    },
+  );
+
+  it("refuses a limiter value that is not on or off, and reports it with the other problems", () => {
+    const errors = errorsOf({ SPIKE_3F_LOGIN_LIMIT: "yes", SPIKE_3F_TRUST_PROXY: "true" });
+    expect(errors.map((error) => error.kind).sort()).toEqual([
+      "database",
+      "invalid",
+      "missing",
+      "trust_proxy",
+    ]);
+    expect(errors.map(describeStackEnvError).join("\n")).toContain("SPIKE_3F_LOGIN_LIMIT");
   });
 });

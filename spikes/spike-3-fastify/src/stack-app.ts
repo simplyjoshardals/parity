@@ -3,27 +3,37 @@
 // through the proxy. It is not a contract route and nothing imports it.
 //
 // What is deliberately NOT here:
-//   - `trustProxy`. It stays at Fastify's default (off), so `request.ip` is the address of whatever
-//     connected to the API. Behind Caddy that is Caddy, not the browser. Naming the proxy is T0b.6
-//     (RESULT.md 3C: with `trustProxy: true` a rotating X-Forwarded-For escapes the limiter).
-//   - The login rate limit. 3C proved it, and behind Caddy every caller shares Caddy's address until
-//     T0b.6, so repeated runs of the stack test would hit 429 for a reason that is not under test.
+//   - `trustProxy` and the login rate limit, UNLESS asked for. Both are off by default, so the 3D stack
+//     is unchanged: `request.ip` is the address of whatever connected to the API (behind Caddy, Caddy),
+//     and repeated runs of the 3D stack test never meet a 429. 3F (T0b.6) turns them on through the two
+//     options below: the proxy named by address (trust-proxy.ts) and the limiter with its placeholder
+//     figures. RESULT.md 3C: with `trustProxy: true` a rotating X-Forwarded-For escapes the limiter.
 import { fromNodeHeaders } from "better-auth/node";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { authorize } from "./access.js";
 import type { Auth } from "./auth.js";
 import { authPlugin } from "./auth-plugin.js";
+import { DEFAULT_AUTH_RATE_LIMIT } from "./rate-limit.js";
+import { toFastifyTrustProxy, type TrustProxy } from "./trust-proxy.js";
 
 export type StackAppOptions = {
   readonly auth: Auth;
   /** The origin the browser sees (Caddy), the same one Better Auth was created with. */
   readonly publicOrigin: string;
   readonly logger?: boolean;
+  /** 3F. The proxy `request.ip` may believe. Default `off`. */
+  readonly trustProxy?: TrustProxy;
+  /** 3F. Turns the login rate limit (placeholder figures) on. Default off. */
+  readonly loginLimit?: boolean;
 };
 
 export type ProxyInfo = {
   /** `request.ip`: with `trustProxy` off, the address that opened the connection to the API. */
   readonly ip: string;
+  /** The address that opened the connection to the API, whatever `trustProxy` says. 3F needs both. */
+  readonly peer: string | null;
+  /** 3F. Whether the API was started with a proxy named (`named`) or not (`off`). Never the addresses. */
+  readonly trustProxy: "off" | "named";
   readonly forwardedFor: string | null;
   readonly forwardedProto: string | null;
   readonly forwardedHost: string | null;
@@ -39,12 +49,15 @@ function headerText(request: FastifyRequest, name: string): string | null {
 }
 
 export async function buildStackApp(options: StackAppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    trustProxy: toFastifyTrustProxy(options.trustProxy ?? { kind: "off" }),
+  });
 
   await app.register(authPlugin, {
     auth: options.auth,
     baseURL: options.publicOrigin,
-    rateLimit: false,
+    rateLimit: options.loginLimit === true ? DEFAULT_AUTH_RATE_LIMIT : false,
   });
 
   // Signed-in callers only, like every other route here: an observation route is still a route, and
@@ -58,6 +71,8 @@ export async function buildStackApp(options: StackAppOptions): Promise<FastifyIn
     if (!access.ok) return reply.code(access.status).send({ code: access.code });
     const info: ProxyInfo = {
       ip: request.ip,
+      peer: request.socket.remoteAddress ?? null,
+      trustProxy: (options.trustProxy?.kind ?? "off") === "off" ? "off" : "named",
       forwardedFor: headerText(request, "x-forwarded-for"),
       forwardedProto: headerText(request, "x-forwarded-proto"),
       forwardedHost: headerText(request, "x-forwarded-host"),

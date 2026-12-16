@@ -18,6 +18,14 @@ export type CreateAuthOptions = {
   readonly disableSignUp?: boolean;
   /** Better Auth's own limiter, which is OFF by default here (3C, RESULT.md). Only a test of that limiter sets it. */
   readonly rateLimit?: BetterAuthOptions["rateLimit"];
+  /**
+   * 3F (scenario 9). `true` makes the session cookie `Secure` (and renames it, see `sessionCookieName`)
+   * whatever the base URL says. Left out, the library decides from the base URL alone: `https://`
+   * gives a Secure cookie, `http://` does not, and it ignores `X-Forwarded-Proto` and NODE_ENV (RESULT.md,
+   * 3F). T1.1 should pass `true` in production, so a base URL mistyped as http cannot quietly downgrade
+   * the cookie. `false` on an https origin removes `Secure`: never set it there.
+   */
+  readonly secureCookies?: boolean;
 };
 
 export const DEFAULT_BASE_PATH = "/api/auth";
@@ -27,6 +35,25 @@ export function assertBasePath(basePath: string): void {
   if (!/^\/[A-Za-z0-9._~\-/]*[A-Za-z0-9._~-]$/.test(basePath) || basePath.includes("//")) {
     throw new Error("The auth base path must start with / and must not end with /.");
   }
+}
+
+/** The library's cookie name, before the `__Secure-` prefix it adds to every cookie it marks Secure. */
+const SESSION_COOKIE_BASE_NAME = "better-auth.session_token";
+
+/**
+ * The name of the session cookie as the browser sees it. Behind TLS it is `__Secure-better-auth.session_token`,
+ * not `better-auth.session_token`: the library renames every cookie it marks Secure (measured, RESULT.md
+ * 3F). Anything that reads the cookie by name (a test, a log filter, a proxy rule) must use this.
+ */
+export function sessionCookieName(secure: boolean): string {
+  return secure ? `__Secure-${SESSION_COOKIE_BASE_NAME}` : SESSION_COOKIE_BASE_NAME;
+}
+
+/** The library's `advanced` block for the options above. Empty unless `secureCookies` is set. */
+export function advancedOptions(
+  options: Pick<CreateAuthOptions, "secureCookies">,
+): NonNullable<BetterAuthOptions["advanced"]> {
+  return options.secureCookies === undefined ? {} : { useSecureCookies: options.secureCookies };
 }
 
 /** Shortest secret accepted. Better Auth signs every session cookie with it. */
@@ -67,6 +94,7 @@ export function createAuth(options: CreateAuthOptions) {
     emailAndPassword: { enabled: true, disableSignUp: options.disableSignUp ?? false },
     // Off unless a test asks for it: the limit is `@fastify/rate-limit` in rate-limit.ts, not this one.
     rateLimit: options.rateLimit ?? { enabled: false },
+    advanced: advancedOptions(options),
     user: {
       additionalFields: {
         role: { type: "string", required: true, defaultValue: "VIEWER", input: false },

@@ -6,7 +6,8 @@
 # Upstreams come from the proxy service in docker-compose.yml. The defaults reach the apps running
 # on this machine from inside the container.
 {
-	# Plain HTTP on a loopback port. TLS belongs to the hosted setup (T0b.6, production).
+	# Plain HTTP on a loopback port. TLS behind this proxy was measured in spikes/spike-3-fastify/proxy
+	# (ADR 0016, 3F); the hosted setup is a separate decision (T0b.13).
 	auto_https off
 	admin off
 }

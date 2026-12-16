@@ -72,3 +72,62 @@ describe("buildStackApp, anonymous callers", () => {
     expect(names).toEqual([]);
   });
 });
+
+describe("buildStackApp, 3F settings (T0b.6)", () => {
+  let app: FastifyInstance | undefined;
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  async function build(
+    settings: Partial<Parameters<typeof buildStackApp>[0]>,
+  ): Promise<FastifyInstance> {
+    const auth = createAuth({ prisma, secret: "x".repeat(SECRET_MIN_LENGTH), baseURL: ORIGIN });
+    app = await buildStackApp({ auth, publicOrigin: ORIGIN, ...settings });
+    return app;
+  }
+
+  // An endpoint the library does not have: the limiter treats an unknown path as strict (3C), and the
+  // library answers 404 without touching a database, which this file does not have. What is under test
+  // is only whether the limiter counted the request, and for whom.
+  async function attempt(instance: FastifyInstance, forwardedFor: string): Promise<number> {
+    const response = await instance.inject({
+      method: "POST",
+      url: "/api/auth/not-an-endpoint",
+      remoteAddress: "127.0.0.1",
+      headers: { "x-forwarded-for": forwardedFor, origin: ORIGIN },
+    });
+    return response.statusCode;
+  }
+
+  it("has no limiter and no trusted proxy by default, so the 3D stack is unchanged", async () => {
+    const instance = await build({});
+    const statuses: number[] = [];
+    for (let index = 0; index < 8; index += 1)
+      statuses.push(await attempt(instance, "198.51.100.7"));
+    expect(statuses).not.toContain(429);
+    expect(statuses[0]).toBe(404);
+  });
+
+  it("counts each caller behind a named proxy separately when the limiter is on", async () => {
+    const instance = await build({
+      loginLimit: true,
+      trustProxy: { kind: "addresses", addresses: ["127.0.0.1"] },
+    });
+    const statuses: number[] = [];
+    for (let index = 0; index < 6; index += 1)
+      statuses.push(await attempt(instance, "198.51.100.7"));
+    expect(statuses.slice(0, 5)).not.toContain(429);
+    expect(statuses[5]).toBe(429);
+    // Another caller behind the same proxy still has its whole budget.
+    expect(await attempt(instance, "198.51.100.8")).not.toBe(429);
+  });
+
+  it("without a named proxy, two callers behind it share one budget (what 3D saw)", async () => {
+    const instance = await build({ loginLimit: true });
+    for (let index = 0; index < 5; index += 1) await attempt(instance, "198.51.100.7");
+    expect(await attempt(instance, "198.51.100.8")).toBe(429);
+  });
+});

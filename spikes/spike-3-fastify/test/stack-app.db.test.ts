@@ -82,6 +82,8 @@ describe.skipIf(databaseUrl === undefined)("the stack app, signed in (scenarios 
       "forwardedProto",
       "host",
       "ip",
+      "peer",
+      "trustProxy",
     ]);
     expect(body["host"]).toBe("localhost:8081");
     expect(body["forwardedFor"]).toBeNull();
@@ -106,6 +108,8 @@ describe.skipIf(databaseUrl === undefined)("the stack app, signed in (scenarios 
     });
     expect(response.json()).toMatchObject({
       ip: "172.18.0.1",
+      peer: "172.18.0.1",
+      trustProxy: "off",
       forwardedFor: "198.51.100.7",
       forwardedProto: "https",
       forwardedHost: "parity.example",

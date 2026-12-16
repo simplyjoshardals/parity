@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "provider": "flutterwave",
+  "receivedAt": "2026-12-16T14:56:37.690Z",
+  "method": "POST",
+  "path": "/capture/flutterwave",
+  "headers": {
+    "host": "unfrosted-festivity-repurpose.ngrok-free.dev",
+    "content-length": "798",
+    "accept": "application/json",
+    "content-type": "application/json",
+    "traceparent": "00-21d1f4973a49d1850ab95d0a7c392aef-2060ffc12b60de0f-01",
+    "tracestate": "dd=t.tid:6b22a69800000000;t.dm:-1;s:0;p:3495bd98f6b8a4ad",
+    "verif-hash": "df12c909d08861be8cb733725cea065d90289d1d3e3f4d808a9513ff59c1c72d",
+    "x-datadog-parent-id": "4307391458722986671",
+    "x-datadog-sampling-priority": "0",
+    "x-datadog-tags": "_dd.p.tid=6b22a69800000000",
+    "x-datadog-trace-id": "1174243334966567249",
+    "x-forwarded-for": "34.251.99.7",
+    "x-forwarded-host": "unfrosted-festivity-repurpose.ngrok-free.dev",
+    "x-forwarded-proto": "https",
+    "accept-encoding": "gzip"
+  },
+  "bodyBytes": 798,
+  "bodySha256": "aea54e4cf747615ce3fbd83b47d863ae8b4499ea7f1d31895a04b488cded405b"
+}

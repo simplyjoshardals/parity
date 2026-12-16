@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "provider": "flutterwave",
+  "receivedAt": "2026-12-16T16:41:04.566Z",
+  "method": "POST",
+  "path": "/capture/flutterwave",
+  "headers": {
+    "host": "unfrosted-festivity-repurpose.ngrok-free.dev",
+    "user-agent": "Svix-Webhooks/rolling (sender-9YMgn; +https://www.svix.com/http-sender/)",
+    "content-length": "924",
+    "accept": "*/*",
+    "content-type": "application/json",
+    "flutterwave-signature": "eSOGkIhOZLXD1ibVut7pnP9E9V0hppVD3s35U8+jRTM=",
+    "svix-id": "msg_3NZ0QMnubWL3aESnaBMzJhC8RsV",
+    "svix-signature": "v1,NRFHfh7nY8HJY3XhUq8K4uhl/ztAyEfHfNv+ZFOZI04=",
+    "svix-timestamp": "1797439264",
+    "x-forwarded-for": "52.215.16.239",
+    "x-forwarded-host": "unfrosted-festivity-repurpose.ngrok-free.dev",
+    "x-forwarded-proto": "https",
+    "x-loop-prevention": "1",
+    "accept-encoding": "gzip"
+  },
+  "bodyBytes": 924,
+  "bodySha256": "c17e8dc46d7a1f23c8df3d23ff659c964d44b9fa1bf11760ac0162761f78f184"
+}

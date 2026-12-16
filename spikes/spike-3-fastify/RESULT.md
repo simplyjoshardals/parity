@@ -10,7 +10,7 @@ Spike code is evidence. It is never imported by an app (`docs/BUILD_PLAN.md`, se
 | 3C   | T0b.3 | 3 (rest)  | **Passed** (12 Dec 2026)   |
 | 3D   | T0b.4 | 4, 5      | **Passed** (13 Dec 2026) |
 | 3E   | T0b.5 | 6, 7, 8   | **Passed** (15 Dec 2026) |
-| 3F   | T0b.6 | 9, 10     | Not started              |
+| 3F   | T0b.6 | 9, 10     | **Passed** (16 Dec 2026) |
 
 ## Versions in use (3A)
 
@@ -364,8 +364,8 @@ role CHECK still rejects `SUPERUSER`; the suite's fixture insert (no `updatedAt`
 - **`packages/db/test/schema.test.ts`** is not in the snapshot. The schema gains three plain
   `@@index` lines and no model, so counts of tables and partial indexes hold, but a test that counts
   every index would notice.
-- **The proxy.** `trustProxy` set to the right address or hop count behind Caddy (T0b.6), and the real
-  client address in a browser flow (T0b.4; observed in 3D, answer 6).
+- **The proxy.** `trustProxy` set to the right address or hop count behind Caddy (T0b.6; answered in 3F: an
+  address, a hop count does nothing), and the real client address in a browser flow (T0b.4; observed in 3D, answer 6).
 - **More than one API process.** The limiter's counters are in memory (ARCHITECTURE.md accepts one
   process). Nothing here limits per account or locks one out: five guesses a minute per address is the
   only limit.
@@ -482,7 +482,7 @@ real client address is depends on the production proxy and host, which T0b.6 has
   binary on Linux. Your run covered the Compose proxy on Windows and passed; its output is in answers 5 and 6.
 - **A real browser, by test.** A script has no CORS enforcement and no preflight, so "the browser sends no
   preflight" and "no CORS error in the console" rest on the manual steps (which you ran), not on a test.
-- **`Secure` cookies behind TLS and the real `trustProxy` setting** (T0b.6). The login limiter was off.
+- **`Secure` cookies behind TLS and the real `trustProxy` setting** (T0b.6, answered in 3F). The login limiter was off.
 - **`next start`.** Only `next dev` ran. A production build has no `/api` rewrite; the proxy is the only router.
 - **The Origin check with a cookie, or on other routes** (answer 5).
 - **Node 24 and PostgreSQL 17.**
@@ -631,3 +631,194 @@ Status: ready to apply. T0b.14 should make these edits and close the items.
   `spikes/spike-3-fastify/RESULT.md`" in its Build line.
 - BACKEND_CONTRACT.md: the upload field-error codes and `REQUIRED` are already added (3E). S3 confirms
   the 25 MiB upload default against real files.
+
+## 3F. Proxy details and real signed fixtures (T0b.6)
+
+**Questions.** Scenario 9: does the login limit key on the real client address behind Caddy, and are `Secure`
+cookies issued correctly behind TLS termination? Scenario 10: do the Paystack `t.` plus raw-body construction and
+the 300-second window hold on a real capture (including a rotation overlap), which reading of the Flutterwave v4
+header is true, and what are each provider's real dedupe identifiers?
+
+**Result.** Both pass (16 Dec 2026). Scenario 9: yes, with three things the plan did not expect (answers 1 to 3).
+Scenario 10: the Paystack construction (`t.` plus the raw body, the 300-second window, a rotation overlap) holds on
+real captures, the Flutterwave v4 conflict is settled (it is an HMAC, answer 8), and the dedupe identifiers are
+recorded, with two of them still open (answers 7 and 9).
+
+What ran where. In the owner's run: `test:proxy` 6 of 6 (Docker's Caddy, TLS from its local CA, the 3B Postgres
+database), and `real-fixtures.test.ts` 46 of 46 over five real captures, with the Paystack and Flutterwave test
+secrets revoked or rotated in the dashboards afterwards. These figures and the observation lines below are the
+owner's report: the committed files were not seen by whoever wrote this section. In the author's scratch run before
+that (Node 22.23.5, your `catalog:` versions, Prettier 3.10.1): 182 new tests with no database and no Docker, all
+passing, 9 more listed as skipped, and scenario 9 run live behind a real Caddy 2.11.9 binary over Better Auth's
+memory adapter. That run is why the failure messages and the wait-out of the limiter are known to work.
+
+### Versions (3F)
+
+Nothing new is pinned. `fastify` 5.12.8, `@fastify/rate-limit` 11.3.0, `better-auth` 1.7.30, `zod` 4.6.7, `vitest`
+5.1.2, `typescript` 6.0.3, and Caddy 2.11.9 (binary on Linux for the live run; Compose pins the same version).
+
+### What each line of the task's Build and Done-when text maps to
+
+| Text                                                      | Where                                                                                              |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Login rate limit keyed by client IP behind Caddy          | `trust-proxy.test.ts` (hand-made proxy), `proxy.stack.test.ts` "trips the login limiter" (live)    |
+| `Secure` cookies behind TLS termination                   | `secure-cookies.test.ts` (library), `proxy.stack.test.ts` first three tests (live, over https)     |
+| Open test accounts, a tunnel, a signing secret            | Done by the owner, 16 Dec 2026 (SETUP.md, "3F", Part 2)                                            |
+| Captures written byte-exact by a small capture endpoint   | `capture-server.ts`; `real-fixtures.synthetic.test.ts` "stored the body byte for byte"             |
+| `t.` plus raw body and the 300 s window on a real capture | `real-fixture-suite.ts`, "verifies ... at the moment it arrived" and "just outside the window"      |
+| Including a rotation overlap                              | `real-fixture-suite.ts`, "Paystack: rotation overlap"                                              |
+| The Flutterwave v4 HMAC documentation conflict            | `real-fixture-suite.ts`, "matches exactly one reading of the header"                               |
+| The real dedupe identifiers                               | `[3F observation]` lines from the identifier and resend checks                                     |
+| Scenarios 9 and 10 pass                                   | Both, 16 Dec 2026                                                                                  |
+
+### Answers
+
+**1. A hop count does nothing in Fastify 5.12.8.** `trustProxy: 1` (or 2) gave `request.ip` equal to the peer for every
+case measured, exactly like `off`: `lib/request.js` turns a number into "trust no one", on purpose, and the typings no
+longer list a number. So the setting must be the proxy's address or range. With the address named, `request.ip` is the
+client address Caddy appended, a caller that reaches the API directly is ignored whatever header it sends, and an
+IPv4 proxy shown as `::ffff:a.b.c.d` is still the proxy. `TRUST_PROXY` is parsed by `trust-proxy.ts`, which refuses
+`true`, `*`, a number and any range wider than a proxy (ADR 0016, 3F, decision 1).
+
+**2. Caddy replaces what a client sends; the limiter then holds.** Measured live (Caddy 2.11.9): a client that sent
+`X-Forwarded-For: 6.6.6.6`, `X-Forwarded-Proto: http` and `X-Forwarded-Host: evil.example` reached the API with
+`x-forwarded-for` equal to the address Caddy saw, `x-forwarded-proto: https` and `x-forwarded-host: localhost:8443`.
+Caddy REPLACES them for a client it does not trust; it does not append. With the proxy named and the limiter on,
+sign-in attempts that each carried a new `X-Forwarded-For` answered `401, 401, 401, 401, 429` (the sign-up before them
+used the first of the five), and the 429 body was `RATE_LIMITED` with a `Retry-After`. By hand-made requests: callers
+behind one proxy have their own buckets; with no proxy named they share one, as 3D saw.
+
+**3. A `Secure` session cookie has a different name, and the base URL alone decides it.** Behind TLS the cookie is
+`__Secure-better-auth.session_token; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax`, with no `Domain`. The
+library adds the `__Secure-` prefix to every cookie it marks Secure. The same value sent under the old name gives
+no session (401 on `/api/v1/me`, `null` from `getSession`). `Secure` is set if and only if the base URL starts
+with `https://`: `X-Forwarded-Proto: https` does not set it, nor does `NODE_ENV=production`. The API receives plain
+http from the proxy, so a base URL mistyped as `http://` in production gives a cookie without `Secure` and no
+error. `advanced.useSecureCookies: true` forces it (now `createAuth`'s `secureCookies` option), and `false` on an
+https origin removes it. Anything that reads the cookie by name must use `sessionCookieName(secure)`.
+
+**4. The capture endpoint keeps the bytes.** Through the real `node:http` endpoint, a body with a CRLF, `50.00`, `1.50`
+and an escaped character came back identical, with its size and SHA-256 recorded. A body changed afterwards (line
+endings converted) is reported by the loader as "not the captured bytes". A `.meta` that does not parse, a `.body`
+with no `.meta`, and an API secret key (`sk_`) in the secrets file are each reported without echoing the value. It
+answers 404 to a wrong token, provider or path, 405 to a GET, 413 over 1 MiB (declared or streamed), 503 at the file
+cap, and it drops `cookie` and `authorization` before writing.
+
+**5. The checks pass on made-up data and fail where they should.** Over six synthetic deliveries (a normal one, its
+resend, a rotation overlap, Flutterwave v4 and v3, and one with credentials a tunnel might add) every check passes; each negative control (one byte, re-serialised
+body, wrong secret, the secret without `whsec_`, `t` changed, outside the window, a static v3 hash accepting a
+changed body) behaves as written. These say nothing about what the providers send.
+
+**6. Real client address, off the peer (the owner's run, Docker Desktop on Windows).** The API saw the connection from
+`127.0.0.1` (Caddy) and the client as `172.20.0.1` (the Compose network's gateway, which is what a request from this
+machine looks like). With the proxy named, `request.ip` was `172.20.0.1`, not the peer, and a spoofed
+`X-Forwarded-For: 6.6.6.6`, `-Proto: http` and `-Host: evil.example` were replaced by `172.20.0.1`, `https` and
+`localhost:8443`. Sign-in attempts with a new `X-Forwarded-For` each: `401, 401, 401, 401, 429`. So on a real Docker Caddy the
+address to name in `SPIKE_3F_TRUST_PROXY` is `127.0.0.1`, as in 3D. What this still does not show is a client on the
+internet, whose address is not the gateway (T0b.13).
+
+**7. Paystack, real captures (three deliveries, test mode).**
+
+- **`Paystack-Signature` verifies with the production verifier**, using `t.` plus the raw body, at the moment each delivery
+  arrived. `t` equalled the arrival second on all three (0 s before arrival), so the 300-second window has plenty of room; the
+  tests also refuse a copy outside it, with one changed byte, with the wrong secret, and with `t` changed.
+- **The key is the whole secret, `whsec_` included**: the same secret without the prefix does not verify.
+- **The header shape**: `t=<unix seconds>,v1=<kid>:<signature>`, with a kid like `whk_79be6ad9`.
+- **A rotation overlap carries two `v1` entries**, here `whk_795ed627` and `whk_79be6ad9` (the new key's first), and **either
+  secret alone verifies the delivery** (2 of 2). Both entries stayed on the resend a minute and a half later, inside the overlap.
+- **The deprecated `X-Paystack-Signature` is still sent next to the current header**, 128 characters, on all three. Whether it
+  verified depends on whether `SPIKE_3F_PAYSTACK_SECRET_KEY` was set for the run, which was not reported.
+- **The body was already compact JSON**: `JSON.stringify(JSON.parse(body))` equals the bytes for all three. So the
+  "re-serialised body is refused" control proved nothing on these captures. The raw-body rule is still right (key order,
+  spacing and number formatting are the provider's to change), but no real Paystack body has shown the hazard; the synthetic
+  captures do.
+- **Fields**: `event` (`charge.success`), `data.id` a number, `data.reference` a string, `data.status`, `data.amount` an
+  integer (`100000`), `data.currency` (`NGN`), `data.paid_at` and `data.created_at` ISO strings. If the test payment was
+  NGN 1,000, `100000` is kobo, the minor unit (check what you paid; T8.1 must not assume).
+- **Other headers seen**, none of which to rely on: `x-paystack-integration-id`, `traceparent`, `tracestate`, four
+  `x-datadog-*`, `user-agent`, `x-forwarded-*` (from the tunnel).
+- **A resend is the same bytes, signed again.** The same event (`data.id` 6866854352) arrived twice, 99 seconds apart:
+  bodies byte-identical, SHA-256 identical, `Paystack-Signature` different (`t` 1797430955 and 1797431054). So the placeholder
+  dedupe key, SHA-256 of the raw body, absorbs a dashboard resend. One resend of one event is the whole evidence: a delivery
+  retried after a failure may behave differently and was not captured.
+
+**8. Flutterwave v4 is an HMAC.** The `flutterwave-signature` header matched the **Base64 HMAC-SHA256 of the raw body keyed
+with the secret hash** and nothing else (not the hex HMAC, not the static secret). The documentation conflict is settled in
+favour of the HMAC, and `verifyFlutterwaveSignature` needed no change. The older **v3 `verif-hash` header is a static copy
+of the secret hash**: a changed body is accepted, so for v3 nothing but the secret protects the endpoint.
+
+**9. Flutterwave, the rest of what arrived.**
+
+- **v4 deliveries come through Svix**: the headers include `svix-id`, `svix-signature`, `svix-timestamp` and
+  `x-loop-prevention` next to `flutterwave-signature`. Their values were not examined here. `svix-id` is the likely per-message
+  identifier and `svix-timestamp` a replay check, which is unconfirmed.
+- **v4 body** (924 bytes): `webhook_id` (`wbk_...`), `type` (`charge.completed`), `timestamp` (milliseconds, a number),
+  `data.id` (`chg_...`), `data.reference`, `data.status` (`succeeded`), `data.amount` (`1000`, a number),
+  `data.currency`, `data.created_datetime`. If the test payment was NGN 1,000 this is the major unit, unlike Paystack's kobo.
+- **The body `timestamp` was 95 ms AFTER the arrival time** (age -95 ms). An event-age check must tolerate a little skew
+  in the future, or it will refuse a good delivery.
+- **`webhook_id` may be the webhook, not the event.** With one v4 capture there is no way to tell whether it changes per
+  event. It is not a dedupe key until a second v4 event shows it differing (or `svix-id`, or `data.id` with `type` and
+  `status`, is chosen).
+- **v3 body** (798 bytes): a numeric top-level `id` (`10677358`), no top-level `timestamp`.
+- **No Flutterwave resend was captured**, so nothing is known about how either version repeats an event.
+
+**10. The checks.** They ran 46 of 46 on the real folder. The completeness check (a Paystack delivery, a rotation
+overlap, an event delivered twice, a Flutterwave `flutterwave-signature`) passed, so the folder holds every kind T0b.6 asked for.
+
+### Breakages the tests caught
+
+Twelve deliberate breakages of the new code (a mutation run, scratch). Eleven were caught: the parser accepting a
+bare number (4 tests failed), accepting `true` and `*` (5), the stack app ignoring the proxy option (1),
+`secureCookies` dropped (4), the capture token not checked (3), the endpoint converting line endings (6), the `cookie`
+header kept in a capture (1), a v4 failure falling through to v3 (1), an empty `verif-hash` allowed (1), and the "what is
+still missing" check losing its resend requirement (1) or its rotation requirement (1). The twelfth, disabling that
+completeness check altogether, was **not** caught at first: nothing tested the check that decides whether the capture
+is done. It is now a function (`missingCaptureKinds`) with its own test, which is how the last two were found.
+
+### What 3F does not prove
+
+- **How either provider behaves outside what was captured.** One Paystack resend of one event; no delivery retried after a
+  failure; no Flutterwave resend; one v4 and one v3 delivery; no event other than `charge.success` and `charge.completed`;
+  one account in each provider. The amounts' units are inferred from the payments' sizes, not read from a document.
+- **Whether `webhook_id`, `svix-id` or `svix-timestamp` are usable.** Their values and behaviour were not examined.
+- **The deprecated Paystack header verifying** (it needs `SPIKE_3F_PAYSTACK_SECRET_KEY`, and the report does not say it was set).
+- **The real client address of a person on the internet.** Observed: the client as the Compose gateway, off the peer. Not
+  observed: an address from outside this machine, behind the hosted proxy and any platform load balancer in front of it. The
+  production proxy chain is T0b.13's.
+- **A real browser keeping a `Secure` cookie from a page with an untrusted certificate** (SETUP.md, "3F", lists the six
+  steps; the report covers the test, not those steps).
+- **A second API process.** The limiter's counters are in memory, as in 3C.
+- **ESLint.** The repository snapshot has no ESLint config, so the new files were type-checked and formatted, not linted.
+- **CI**, and `stack-app.db.test.ts` (changed: two new `proxy-info` fields), unless the owner's database run included it.
+
+### For T1.x
+
+Set `TRUST_PROXY` to the proxy's address and never a number or `true`, and keep the API reachable only through the
+proxy. Pass `secureCookies: true` in production and read the session cookie through `sessionCookieName`.
+
+### For T0b.14 (3F)
+
+Status: ready to apply. T0b.14 should make these edits and close the items.
+
+- ARCHITECTURE.md section 9: scenario 9 and scenario 10 become "Passed (16 Dec 2026)", with answers 1 to 3 and 6 to 10.
+  The API hardening baseline paragraph already says the proxy is named by address (edited in 3F).
+- ARCHITECTURE.md section 10 and the provider rows of section 12:
+  - Paystack: `Paystack-Signature: t=<unix s>,v1=<kid>:<signature>[,v1=...]`, kid `whk_xxxxxxxx`, key = the whole `whsec_` secret,
+    `t.` plus raw body, 300 s window (`t` was the arrival second); two `v1` during a rotation overlap, either secret enough; the
+    deprecated `X-Paystack-Signature` is still sent. Mark the construction **Verified** (16 Dec 2026, real capture).
+  - Paystack resend: same bytes, new signature and `t`, so SHA-256 of the raw body absorbs it (one resend observed). The
+    placeholder dedupe key stays, with `event` plus `data.id` as the readable form. Remove "placeholder" only after a
+    failure-retry is seen.
+  - Flutterwave: v4 `flutterwave-signature` = Base64 HMAC-SHA256 of the raw body with the secret hash (**the conflict is
+    resolved**, not static); v3 `verif-hash` = the secret hash itself, signs nothing. v4 is delivered through Svix (`svix-id`,
+    `svix-signature`, `svix-timestamp`). Body `timestamp` is milliseconds and can be slightly in the future. `webhook_id` is
+    not yet a dedupe key.
+  - Amount units: Paystack `data.amount` is an integer and Flutterwave v4 `data.amount` a number. Confirm each against the
+    payment made before writing "minor" or "major" units into the doc.
+  - Also add: a hop count is refused, a `Secure` cookie is renamed `__Secure-`, `Secure` follows the base URL alone.
+- BUILD_PLAN.md: T0b.6 is ticked (16 Dec 2026). T1.1: `secureCookies: true`, `sessionCookieName`, `TRUST_PROXY` by address.
+  T8.1: start from `paystack-signature.ts`; Flutterwave from `flutterwave-signature.ts` (v4 first), and both against the real
+  fixtures. T8.2: decide the Flutterwave dedupe key after capturing a second v4 event, and record `svix-id` and
+  `svix-timestamp` behaviour then.
+- BACKEND_CONTRACT.md: nothing changes. `RATE_LIMITED` is unchanged.

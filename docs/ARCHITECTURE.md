@@ -491,7 +491,7 @@ The MVP needs **no paid or third-party service**. Everything runs locally with D
 | Manual match, unreconcile | No | Yes | Yes |
 | Manage users and config, use simulator, retry dead jobs | No | No | Yes |
 
-**API hardening baseline:** `@fastify/helmet` headers, `@fastify/rate-limit` on login and webhook routes, strict body-size limits per route, no CORS needed under the single-origin design (leave it disabled rather than permissive), trust-proxy configured correctly so client IPs and secure cookies behave behind Caddy, a central error handler that returns problem details without stack traces, OpenAPI docs disabled in production.
+**API hardening baseline:** `@fastify/helmet` headers, `@fastify/rate-limit` on login and webhook routes, strict body-size limits per route, no CORS needed under the single-origin design (leave it disabled rather than permissive), trust-proxy set to the proxy's ADDRESS and never to `true` or a hop count (Fastify 5.12.8 ignores a number; measured in Spike 3F), so client IPs and secure cookies behave behind Caddy, a central error handler that returns problem details without stack traces, OpenAPI docs disabled in production.
 
 **Audit:** written in the same transaction as the action. Append-only enforced twice: the application DB role has INSERT and SELECT only, and a trigger rejects UPDATE and DELETE. Optional later: hash chaining.
 

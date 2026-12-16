@@ -1,0 +1,3 @@
+# A captured body is the exact bytes a provider signed. A checkout that converts line endings, or any
+# tool that "fixes" them, changes the bytes and every signature stops matching. Never touch them.
+captures/* -text -diff

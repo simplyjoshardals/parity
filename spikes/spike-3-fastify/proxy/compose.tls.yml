@@ -1,0 +1,25 @@
+# Spike 3F (T0b.6): a second Caddy, with TLS, on its own port and its own Compose project, so the
+# project's docker-compose.yml and Caddyfile stay as T0.13 left them.
+#   docker compose -f spikes/spike-3-fastify/proxy/compose.tls.yml up -d
+#   (see docs/SETUP.md, "3F", for the steps and for fetching the local CA certificate)
+name: parity-spike-3f
+services:
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      # Where the 3D API listens on this machine (SPIKE_3D_API_PORT, default 4100).
+      API_UPSTREAM: ${SPIKE_3F_API_UPSTREAM:-host.docker.internal:4100}
+    extra_hosts:
+      # Reaches the API on the host. On Linux this needs host-gateway; Docker Desktop has it already.
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Loopback only: the certificate is for localhost and the proxy is not for anyone else.
+      - "127.0.0.1:${SPIKE_3F_TLS_PORT:-8443}:8443"
+    volumes:
+      - ./Caddyfile.tls:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  # Holds the local CA, so the certificate survives a restart and the file you export stays valid.
+  caddy_data:

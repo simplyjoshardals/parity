@@ -11,7 +11,9 @@
     "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .db.test.ts --no-file-parallelism",
     "stack:prepare": "tsx --env-file-if-exists=../../.env test/stack-prepare.ts",
     "stack:serve": "tsx --env-file-if-exists=../../.env src/stack-server.ts",
-    "test:stack": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .stack.test.ts"
+    "test:stack": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run stack.stack.test.ts",
+    "test:proxy": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run proxy.stack.test.ts",
+    "capture:serve": "tsx --env-file-if-exists=../../.env src/capture-serve.ts"
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "catalog:",

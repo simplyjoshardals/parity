@@ -1,0 +1,30 @@
+# Spike 3F (T0b.6, scenario 9): the same single-origin proxy as the root Caddyfile (ADR 0013), but with
+# TLS, to measure what the API sees BEHIND TLS TERMINATION. Local only: the certificate comes from
+# Caddy's own local CA (`tls internal`), so nothing is requested from a public CA and nothing is
+# installed on this machine. The hosted proxy is a separate decision (T0b.13, T0b.14).
+#   https://localhost:8443  ->  Caddy (TLS ends here)  ->  http://host.docker.internal:4100 (the 3D API)
+{
+	admin off
+	local_certs
+	# Do not add Caddy's local CA to this machine's trust store. The test is given the certificate instead.
+	skip_install_trust
+	# Redirects would need port 80 inside the container, which this spike does not publish.
+	auto_https disable_redirects
+}
+
+localhost:8443 {
+	tls internal
+
+	@api path /api /api/*
+
+	handle @api {
+		# Caddy adds X-Forwarded-For, X-Forwarded-Proto (https) and X-Forwarded-Host. For a client it
+		# does not trust it REPLACES what the client sent, which is what scenario 9 relies on and the
+		# test measures.
+		reverse_proxy {$API_UPSTREAM:host.docker.internal:4100}
+	}
+
+	handle {
+		respond "Spike 3F: only /api is routed" 404
+	}
+}
