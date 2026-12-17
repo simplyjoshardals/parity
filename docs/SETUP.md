@@ -448,6 +448,73 @@ cannot be scrubbed, because scrubbing breaks the signature, and it is committed.
   `test/real-fixtures.synthetic.test.ts`, which proves the capture endpoint keeps bytes exactly and the checks work.
 
 
+## Spike 1: locking harness (T0b.7)
+
+A harness that starts N worker processes against one Postgres, each repeatedly trying to match random,
+overlapping sets of 1 to 4 records, and then audits the database. T0b.7 holds the harness and strategy 1
+(`SELECT ... FOR UPDATE` in id order, re-check, insert). T0b.8 adds the other strategies and the decision.
+It uses a throwaway database, `recon_spike1`, and never the dev database: `src/env.ts` refuses any URL whose
+database is not `recon_spike1`.
+
+```bash
+docker compose up -d --wait db
+docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike1"   # once
+# In .env, uncomment SPIKE_1_DATABASE_URL (see .env.example), then:
+pnpm install                                   # also generates the spike's own Prisma client; commit the lockfile change
+pnpm --filter @parity/spike-1 typecheck
+pnpm exec vitest run spikes/spike-1-concurrency   # unit tests, no database, no Docker: the database tests skip themselves
+pnpm --filter @parity/spike-1 test:db             # 19 database tests in one file
+pnpm --filter @parity/spike-1 spike:run           # the acceptance run: 2, 4, 8 and 16 workers, 10,000 attempts each
+```
+
+- `spike:run` prints one row per worker count and ends with `PASS` (exit code 0) or `FAIL` and the reasons
+  (exit code 1). Exit code 2 is a bad option or a missing or wrong `SPIKE_1_DATABASE_URL`. `--help` lists the
+  options. A passing row has `double` 0, `failed` 0 and `unique viol.` 0. `deadlock retries` is expected to be
+  0 for strategy 1, because the locks are taken in id order. The speed columns depend on your machine and on
+  Docker, so read them against each other (2 workers against 16), not as absolute numbers.
+- Attempts run in rounds (`--round-size`, default 500). The match tables are emptied between rounds, because every
+  successful match uses its records up: a 1,000-record pool is spent after about 400 matches, and the rest of
+  the attempts would be cheap rejections with no contention left to test. After each round an audit query counts
+  records that are in two active matches of the same leg. It reads the rows and does not use the unique index.
+- `--index off` drops `spike_match_item_one_active_per_leg` first. With the index on, a double match cannot
+  happen whatever the locking does, so a clean run proves little about the locking. Run strategy 1 both ways:
+
+  ```bash
+  pnpm --filter @parity/spike-1 spike:run --index off --attempts 5000
+  ```
+
+- Two controls are broken on purpose, to show that the harness can see the failures it reports as zero.
+  Use a small pool and few attempts so they finish quickly:
+
+  ```bash
+  # No lock, no index: double must be above 0 (the auditor sees the race)
+  pnpm --filter @parity/spike-1 spike:run --strategy control-no-lock --index off --workers 4,8 --attempts 1000 --round-size 250 --pool 100
+  # No lock, index on: double stays 0 and `unique viol.` is above 0 (the index is the safety net)
+  pnpm --filter @parity/spike-1 spike:run --strategy control-no-lock --index on --workers 4,8 --attempts 1000 --round-size 250 --pool 100
+  # Locks in random order: `deadlock retries` must be above 0 and `failed` 0 (about 20 seconds, each deadlock costs 1 s)
+  pnpm --filter @parity/spike-1 spike:run --strategy control-unordered-locks --workers 8 --attempts 600 --round-size 150 --pool 30
+  ```
+
+  A control's `PASS` only means the harness itself was consistent (every attempt accounted for, the workers' count
+  of matches equal to the database's). Its failures are the result.
+- The three tables copy the shape of `source_record`, `match` and `match_item` (DATA_MODEL.md section 4.7) and are
+  built by `sql/schema.sql`, not by a migration. Left out on purpose: enums (the leg is text with a CHECK), the
+  `match_item` insert-guard and reversal triggers, RLS and the runtime roles. The harness connects as the
+  superuser, so it says nothing about column grants or row-level security on `FOR UPDATE`. T4b.2 and T4b.5 cover
+  the real tables.
+- `pnpm install` adds `@parity/spike-1` to `pnpm-lock.yaml`. Commit it: CI installs with `--frozen-lockfile`.
+- The root `pnpm test` runs the unit tests and skips the database tests, because it does not read `.env`. Do not
+  export `SPIKE_1_DATABASE_URL` in your shell before running it. The database tests are not part of CI.
+- `pnpm test:db` (the `packages/db` one) runs every `.db.test.ts` file in the repo with `.env` loaded. With
+  `SPIKE_1_DATABASE_URL` set it also runs this spike's database tests, which only touch `recon_spike1`.
+- Prisma 7.10.1 findings so far, for `RESULT.md` in T0b.8: `SELECT pg_sleep(...)` fails through `$queryRaw`
+  (Prisma cannot read a column of type `void`, so select a constant `FROM pg_sleep(...)`), and a raw
+  `FOR UPDATE` works inside an interactive transaction. Postgres errors keep their code in
+  `meta.driverAdapterError.cause.originalCode`: a deadlock is Prisma code `P2010` with `40P01`, and the unique
+  index firing is `P2010` with `23505` for a raw insert and `P2002` with `23505` for a model insert.
+  `src/errors.ts` reads that field first. `test/spike-1.db.test.ts` provokes all three against a real
+  database, so an upgrade that moves the field fails a test.
+
 ## Layout
 
 `apps/web`, `apps/api`, `apps/worker`, `packages/{contracts,domain,application,db}` and

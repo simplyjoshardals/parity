@@ -1,0 +1,44 @@
+// Spike 1 (T0b.7): three tables that copy the SHAPE of source_record, match and match_item from
+// docs/DATA_MODEL.md, minus everything the locking question does not touch (see sql/schema.sql for
+// what is left out). The tables are built by sql/schema.sql, never by `prisma migrate`: this file
+// only gives the client its models, and `prisma generate` is the only Prisma command used here.
+//
+// The partial unique index (source_record_id, leg) WHERE is_active is NOT declared here. It lives in
+// sql/schema.sql, because the harness drops and re-creates it to run with the index off.
+
+generator client {
+  provider = "prisma-client"
+  // Generated code is build output: gitignored and rebuilt by `pnpm install` (postinstall).
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model spike_record {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  amount_minor BigInt
+  items        spike_match_item[]
+}
+
+model spike_match {
+  id    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  leg   String
+  items spike_match_item[]
+
+  @@unique([id, leg])
+}
+
+model spike_match_item {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id         String       @db.Uuid
+  leg              String
+  source_record_id String       @db.Uuid
+  allocated_minor  BigInt
+  is_active        Boolean      @default(true)
+  match            spike_match  @relation(fields: [match_id, leg], references: [id, leg])
+  record           spike_record @relation(fields: [source_record_id], references: [id])
+
+  @@unique([match_id, source_record_id])
+}

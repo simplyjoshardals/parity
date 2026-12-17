@@ -578,7 +578,7 @@ All spikes live in `/spikes`, are time-boxed, and finish with a written `RESULT.
 
 **Time box:** 1 to 2 days.
 
-**Setup:** Postgres in Docker. Minimal tables: `source_records(id, amount, status, version)`, `matches(id, status)`, `match_items(match_id, source_record_id, allocated_amount)`, plus the partial unique index on `match_item(source_record_id, leg)` for active items (custom SQL migration; the real schema is in DATA_MODEL.md). Seed 1,000 records. A harness spawns N workers (2, 4, 8, 16) as separate processes, each repeatedly choosing random overlapping sets of 1 to 4 records and trying to match them.
+**Setup:** Postgres in Docker. Minimal tables that copy the shape of DATA_MODEL.md section 4.7: `spike_record(id, amount_minor)`, `spike_match(id, leg)` and `spike_match_item(match_id, leg, source_record_id, allocated_minor, is_active)`, plus the partial unique index on `(source_record_id, leg)` for active items (plain SQL in `spikes/spike-1-concurrency/sql/schema.sql`). Records are immutable in the real schema, so they carry no `status` or `version`; T0b.8 adds a `version` column for strategy 2. Seed 1,000 records. A harness spawns N workers (2, 4, 8, 16) as separate processes, each repeatedly choosing random overlapping sets of 1 to 4 records and trying to match them. Attempts run in rounds, with the match tables reset between rounds, because every successful match uses its records up and a 1,000-record pool is spent after about 400 matches. After each round an audit query that does not rely on the index counts records in two active matches, so the strategy is also run with the index dropped. Two deliberately broken controls (unordered locks, no lock) show that the harness can see a deadlock and a double match.
 
 **Strategies compared:**
 

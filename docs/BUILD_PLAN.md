@@ -193,7 +193,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Login rate limit keyed by client IP behind Caddy and Secure cookies behind TLS termination. Open free Paystack and Flutterwave test accounts (see WEEK1_SETUP.md), expose the capture endpoint through a tunnel, generate a Paystack test webhook signing secret, and capture real signed webhooks as byte-exact fixtures. Done in ADR 0016 (part 3F), evidence in `spikes/spike-3-fastify/RESULT.md`.
   - Done when: Scenarios 9 and 10 pass. Open questions answered: the Paystack `t.` plus raw-body construction and 300-second window verified on a real capture (including a rotation overlap), the Flutterwave v4 HMAC documentation conflict, and the real dedupe identifiers. Captures are written byte-exact by a small capture endpoint, not copied from a web page.
   - Needs: T0b.1, T0.13
-- [ ] **T0b.7. Spike 1: harness and strategy 1** (3h) **RISKY** **NEW**
+- [x] **T0b.7. Spike 1: harness and strategy 1** (3h) **RISKY** **NEW**
   - Build: Minimal tables and the `(source_record_id, leg)` partial unique index, a harness spawning N worker processes trying overlapping matches, strategy 1 (ordered `FOR UPDATE` plus re-check).
   - Done when: Zero double matches over 10,000 attempts with 2, 4, 8 and 16 workers. Deadlocks are caught and retried.
   - Needs: S0
