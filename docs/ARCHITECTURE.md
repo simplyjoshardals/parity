@@ -339,11 +339,13 @@ Honest trade-offs:
 - **Trade-offs:** queue traffic competes with application queries; less widely known than BullMQ; single-maintainer risk; the extra `pgcrypto` and `CREATE` privilege requirements.
 - **Change my mind if (Spike 2):** the Prisma adapter cannot reliably join the interactive transaction, or the send-only instance misbehaves. Then use an outbox table written in the business transaction with a relay that calls `boss.send`.
 
-### 3.8 Concurrency control (conditional on Spike 1)
+### 3.8 Concurrency control
 
-- **Recommend, in layers:** (1) `SELECT ... FOR UPDATE` in ascending id order, `SKIP LOCKED` for worker claims; (2) re-check state after locking; (3) a partial unique index on active match items by `(source_record_id, leg)` so the database rejects a record in two active matches **within the same leg** (a provider payment is legitimately active in two different legs; see DATA_MODEL.md); (4) a version column on records and exceptions for optimistic UI checks, surfaced as `VERSION_CONFLICT`.
+- **Recommend, in layers:** (1) `SELECT ... FOR UPDATE` in ascending id order, `SKIP LOCKED` for worker claims; (2) re-check state after locking; (3) a partial unique index on active match items by `(source_record_id, leg)` so the database rejects a record in two active matches **within the same leg** (a provider payment is legitimately active in two different legs; see DATA_MODEL.md); (4) a version column on matches and exceptions for optimistic UI checks, surfaced as `VERSION_CONFLICT` (source records are immutable and have none).
 - **Alternatives:** `SERIALIZABLE` with retry on `40001`; optimistic-only with retry.
 - **Change my mind if:** Spike 1 shows deadlocks or heavy contention under locking.
+
+**Settled in T0b.8 (ADR 0017):** layers 1 to 3 stand, with strategy 1 (ordered `FOR UPDATE`, re-check, the unique index as the net). Measured on PostgreSQL 17 with 10,000 attempts at 2, 4, 8 and 16 workers: no double match in any run, no retry and no failure for strategy 1, and the highest throughput at 16 workers (632 attempts/s, p99 73 ms). Advisory locks are correct but ran at about half that and are the fallback. `SERIALIZABLE` with retry needed 0.9 retries per answer at 16 workers and lost 506 of 10,000 attempts at 5 retries (p99 1.2 s). Optimistic version works but needs a mutable column on `source_record`. Index only matched every attempt once the index was dropped, so the index is the net and not a strategy. Add a layer: every matching transaction sets `lock_timeout` below Prisma's transaction timeout, because Prisma's `timeout` does not interrupt a lock wait. The error classifier must read a `40001` raised at commit (a bare `DriverAdapterError`) as well as `P2034`, and `55P03`.
 
 ### 3.9 Webhook processing and settlement ingestion
 
@@ -683,7 +685,7 @@ Status key: **Verified** = read in the official documentation or the project's o
 | pg-boss transactional worker | Verified | Handler gets pg-boss's transaction; open for the handler's duration; not a Prisma transaction | Spike 2 scenario 6 |
 | pg-boss privileges | Verified | Needs `pgcrypto` and `CREATE` on the database | Plan migration role |
 | pg-boss default pool size | Unverified | Only a third-party summary says 10 | Set explicitly |
-| Prisma 7 transactions | Verified | `maxWait` default 2000 ms, `timeout` default 5000 ms, `Serializable` supported on PostgreSQL, `P2034` on conflict | Measure in Spike 1 |
+| Prisma 7 transactions | Verified (T0b.8) | `maxWait` default 2000 ms, `timeout` default 5000 ms, `Serializable` supported on PostgreSQL. `timeout` does not interrupt a statement waiting for a lock (use `lock_timeout`, error `55P03`). A conflict is `P2034` at a statement and a bare `DriverAdapterError` with `cause.originalCode` `40001` at commit. A transaction past its `timeout` is rolled back whole (`P2028`). `FOR UPDATE SKIP LOCKED` works through `$queryRaw` | None; see ADR 0017 |
 | Prisma versions | Verified (via Better Auth docs) | Prisma 8 not supported by Better Auth's adapter; npm tags resolve to a Prisma 8 RC; install Prisma 7 explicitly | Pin at project start |
 | Better Auth with Fastify | Verified | Official Fastify guide: catch-all handler and `auth.api.getSession` with `fromNodeHeaders`; ESM required | Spike 3 |
 | Better Auth with Prisma | Verified | `@better-auth/prisma-adapter`; Prisma 7 plus `@prisma/adapter-pg`; schema generation supported, migration not | Spike 3 |

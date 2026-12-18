@@ -9,9 +9,16 @@ export const LEGS = [
 ] as const;
 export type Leg = (typeof LEGS)[number];
 
-/** `candidate` is a real locking strategy under test. `control` is a deliberately broken one. */
+/**
+ * `candidate` is a real strategy under test (T0b.7 built the first, T0b.8 the other four). `control`
+ * is a deliberately broken one. The number is the strategy's place in ARCHITECTURE.md section 9.
+ */
 export const STRATEGY_NAMES = [
-  "for-update-ordered",
+  "for-update-ordered", // 1
+  "optimistic-version", // 2
+  "serializable-retry", // 3
+  "index-only", // 4
+  "advisory-lock", // 5
   "control-unordered-locks",
   "control-no-lock",
 ] as const;

@@ -19,6 +19,8 @@ datasource db {
 model spike_record {
   id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   amount_minor BigInt
+  // Read and written only by strategy 2 (optimistic-version); see the note in sql/schema.sql.
+  version      Int                @default(1)
   items        spike_match_item[]
 }
 

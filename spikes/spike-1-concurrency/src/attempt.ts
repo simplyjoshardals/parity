@@ -9,10 +9,15 @@ export function runAttempt(
   strategy: Strategy,
   input: AttemptInput,
 ): Promise<AttemptOutcome> {
-  // READ COMMITTED is Postgres' default; it is passed explicitly because strategy 1 depends on it
-  // (see for-update-ordered.ts). Prisma's default interactive-transaction limits stay as they are:
-  // a transaction that outlives them is a finding (transaction_timeout), not something to hide.
+  // The level comes from the strategy and is always passed explicitly. Strategies 1, 2, 4 and 5 run
+  // at READ COMMITTED, Postgres' default, and strategy 1 depends on it (see for-update-ordered.ts).
+  // Strategy 3 runs at SERIALIZABLE, which is the whole point of it. Prisma's default
+  // interactive-transaction limits stay as they are: a transaction that outlives them is a finding
+  // (transaction_timeout), not something to hide.
   return prisma.$transaction((tx) => strategy.run(tx, input), {
-    isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    isolationLevel:
+      strategy.isolation === "Serializable"
+        ? Prisma.TransactionIsolationLevel.Serializable
+        : Prisma.TransactionIsolationLevel.ReadCommitted,
   });
 }

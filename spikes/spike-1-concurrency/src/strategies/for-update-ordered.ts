@@ -15,6 +15,8 @@ import { anyAlreadyMatched, createMatch, rejected, type RecordRow } from "./shar
 export const forUpdateOrdered: Strategy = {
   name: "for-update-ordered",
   kind: "candidate",
+  isolation: "ReadCommitted",
+  expectedFailures: [],
   async run(tx, { recordIds, leg }) {
     const ids = [...new Set(recordIds)];
     const locked = await tx.$queryRaw<RecordRow[]>`

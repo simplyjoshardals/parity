@@ -197,8 +197,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Minimal tables and the `(source_record_id, leg)` partial unique index, a harness spawning N worker processes trying overlapping matches, strategy 1 (ordered `FOR UPDATE` plus re-check).
   - Done when: Zero double matches over 10,000 attempts with 2, 4, 8 and 16 workers. Deadlocks are caught and retried.
   - Needs: S0
-- [ ] **T0b.8. Spike 1: other strategies and decision** (3h) **RISKY**
-  - Build: Strategies 2 to 5 (optimistic, serializable with retry, index only, advisory locks), measurements, `RESULT.md` and an ADR.
+- [x] **T0b.8. Spike 1: other strategies and decision** (3h) **RISKY**
+  - Build: Strategies 2 to 5 (optimistic, serializable with retry, index only, advisory locks), measurements, `RESULT.md` and an ADR. Done in ADR 0017 (strategy 1 chosen, advisory locks the fallback), evidence in `spikes/spike-1-concurrency/RESULT.md`.
   - Done when: The chosen strategy is recorded with throughput and retry numbers.
   - Needs: T0b.7
 - [ ] **T0b.9. Spike 2A: pg-boss with Prisma, atomic enqueue** (3h) **RISKY** **NEW**
@@ -451,7 +451,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: A run records counts and status and resumes after interruption.
   - Needs: S4a
 - [ ] **T4b.2. Persist matches safely** (3h) **RISKY**
-  - Build: `application` use case: lock in id order per Spike 1, re-check, insert match and items, write the audit row in the same transaction.
+  - Build: `application` use case: lock in id order per Spike 1, re-check, insert match and items, write the audit row in the same transaction. Per ADR 0017: set `lock_timeout` below Prisma's transaction timeout, classify `40001` in both Prisma error shapes and `55P03`, and treat a `create` that resolves `null` as a failure.
   - Done when: Audit guard satisfied. Double-match impossible even if locking is removed (the index).
   - Needs: T4b.1, T0b.8
 - [ ] **T4b.3. Raise exceptions** (3h)
@@ -463,7 +463,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Killing the worker mid-run and restarting produces the same final state.
   - Needs: T4b.3
 - [ ] **T4b.5. Concurrency test on real code** (2.5h) **RISKY**
-  - Build: 20 concurrent runs and manual attempts through the real use cases.
+  - Build: 20 concurrent runs and manual attempts through the real use cases, including requests for the same records in opposite orders and a run with the unique index dropped (strategy 1 alone must hold, as in ADR 0017).
   - Done when: Exactly one winner per record and leg, no orphans.
   - Needs: T4b.4
 - [ ] **T4b.6. Matches endpoints** (3h)
@@ -865,7 +865,7 @@ The riskiest or least familiar parts are early on purpose. Each row names the ta
 | Prisma 7 with the custom SQL (partial indexes, CHECKs, triggers, generated columns, composite keys) | T0.3, T0.4 | Verified in T0.4 (Prisma 7.10.1, PostgreSQL 17): the SQL applies as written and the 84 checks pass. Prisma models partial indexes (preview feature) but not CHECKs, triggers or policies, so `migrate diff` cannot guard those. Prisma also sees no grants and does not notice an edited applied migration, so the static migration tests stay in CI (`docs/prisma-drift.md`) | CI runs both the 84 checks and `migrate diff --exit-code` | Run the SQL migrations with a small runner, and use Prisma for queries only (or Kysely for the write path) |
 | Better Auth with Fastify, Prisma 7 and cookies across the proxy | T0b.2, T0b.3, T1.1 | Verified in T0b.2 and T0b.3 (Better Auth 1.7.30, `@fastify/rate-limit` 11.3.0): roles, base path, body handling and rate limiting work as ADR 0016 records. Still unverified: cookies across three processes (T0b.4) and the proxy (T0b.6) | Spike 3 scenarios 3 to 5 | Another auth library, or sessions built on audited primitives, keeping the single-origin design |
 | pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12 | The Prisma adapter, rollback behaviour and privileges are unverified | Spike 2 scenarios 1, 2, 7 | Outbox table with a relay (already designed and compared in T0b.12) |
-| Locking strategy under contention | T0b.7, T0b.8, T4b.2, T4b.5 | A double match is the failure the project exists to prevent | Spike 1, then the concurrency test on the real code | Serializable with retry, or advisory locks. The unique index is the safety net regardless |
+| Locking strategy under contention | T0b.7, T0b.8, T4b.2, T4b.5 | A double match is the failure the project exists to prevent | Spike 1, then the concurrency test on the real code | Decided in ADR 0017: ordered `FOR UPDATE` plus the unique index. Advisory locks are the measured fallback; serializable with retry and optimistic version were measured and rejected. The unique index is the safety net regardless |
 | Matching semantics | T4a.3, T4a.7 | Fees, refunds and batches create ambiguous cases | T4a.3 must read cleanly as data before engine code | Narrow the rules (for example no refunds inside batches) and push the rest to manual match |
 | Trail derivation speed | T2.1, T2.10 | Several joins per row | T2.3 benchmark at 100k records | Compute only visible columns, cache, or precompute per record |
 | Import at scale and in chunks | T3.6, T3.7, T3.12 | Queue behaviour, memory, and the dev proxy's upload limits are unverified | T3.12 at 50,000 rows | Smaller chunks, stream to disk, or use Caddy in dev |

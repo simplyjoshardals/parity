@@ -64,7 +64,25 @@ describe("parseHarnessArgs", () => {
       leg: "settlement_to_bank",
       maxRetries: 0,
       json: true,
+      markdown: false,
     });
+  });
+
+  it.each([
+    "for-update-ordered",
+    "optimistic-version",
+    "serializable-retry",
+    "index-only",
+    "advisory-lock",
+    "control-unordered-locks",
+    "control-no-lock",
+  ])("accepts --strategy %s", (name) => {
+    expect(config(["--strategy", name])).toMatchObject({ strategy: name });
+  });
+
+  it("accepts --markdown on its own, and leaves it off by default", () => {
+    expect(config(["--markdown"])).toMatchObject({ markdown: true, json: false });
+    expect(config([])).toMatchObject({ markdown: false });
   });
 
   it("answers --help", () => {
@@ -92,6 +110,7 @@ describe("parseHarnessArgs", () => {
     [["--workers", "65"], "--workers"],
     [["--workers", "2,,4"], "--workers"],
     [["--workers", "4,4"], "--workers"],
+    [["--json", "--markdown"], "--markdown"],
   ])("rejects %j", (argv, flag) => {
     expect(errors(argv).join(" ")).toContain(flag);
   });

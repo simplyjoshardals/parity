@@ -24,7 +24,7 @@ import {
 } from "./env.js";
 import { describeError } from "./errors.js";
 import { childMessageSchema, type ChildMessage, type ParentMessage } from "./messages.js";
-import { formatTable, judge } from "./report.js";
+import { formatMarkdownTable, formatTable, judge } from "./report.js";
 import { prepareDatabase, resetMatches } from "./setup.js";
 import { summarizeRun, type RoundResult, type RunSummary } from "./stats.js";
 import { getStrategy } from "./strategies/index.js";
@@ -220,14 +220,19 @@ async function main(): Promise<number> {
     await prisma.$disconnect();
   }
 
-  const verdict = judge(strategy.kind, summaries);
+  const verdict = judge(strategy, summaries);
   if (config.json) {
     process.stdout.write(`${JSON.stringify({ config, summaries, verdict }, null, 2)}\n`);
   } else {
-    process.stdout.write(`${formatTable(summaries)}\n`);
+    process.stdout.write(`${(config.markdown ? formatMarkdownTable : formatTable)(summaries)}\n`);
     if (strategy.kind === "control") {
       log(
         "Control strategy: double matches, deadlocks and errors above are what it is there to show.",
+      );
+    }
+    if (strategy.expectedFailures.length > 0) {
+      log(
+        `Expected for this strategy, counted but not a failure: ${strategy.expectedFailures.join(", ")}.`,
       );
     }
     log(verdict.pass ? "PASS" : `FAIL\n- ${verdict.problems.join("\n- ")}`);

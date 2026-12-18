@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { classifyAttemptError, describeError, isRetryable, redactSecrets } from "../src/errors.js";
+import {
+  OptimisticConflictError,
+  classifyAttemptError,
+  describeError,
+  isRetryable,
+  redactSecrets,
+} from "../src/errors.js";
 
 /** The shape Prisma 7 + adapter-pg gives a failed raw query (see packages/db/src/database-env.ts). */
 const rawFailure = (originalCode: string): object => ({
@@ -20,6 +26,32 @@ describe("classifyAttemptError", () => {
     ["an unrelated Postgres error", rawFailure("23503"), "unknown"],
   ])("%s", (_label, error, kind) => {
     expect(classifyAttemptError(error)).toBe(kind);
+  });
+
+  it("reads the code of a bare DriverAdapterError, the shape of a failure raised at COMMIT", () => {
+    // Copied from a real SERIALIZABLE abort on Prisma 7.10.1 (own properties: stack, message, name,
+    // cause). There is no `code` and no `meta`; everything is on `cause`.
+    const atCommit = Object.assign(new Error("TransactionWriteConflict"), {
+      name: "DriverAdapterError",
+      cause: {
+        originalCode: "40001",
+        originalMessage:
+          "could not serialize access due to read/write dependencies among transactions",
+        kind: "TransactionWriteConflict",
+      },
+    });
+    expect(classifyAttemptError(atCommit)).toBe("serialization_failure");
+    const deadlockAtCommit = Object.assign(new Error("x"), {
+      name: "DriverAdapterError",
+      cause: { originalCode: "40P01", kind: "postgres" },
+    });
+    expect(classifyAttemptError(deadlockAtCommit)).toBe("deadlock");
+  });
+
+  it("treats strategy 2's version conflict as a serialization failure, which is retried", () => {
+    const error = new OptimisticConflictError();
+    expect(classifyAttemptError(error)).toBe("serialization_failure");
+    expect(isRetryable(classifyAttemptError(error))).toBe(true);
   });
 
   it("lets a precise Postgres code win over Prisma's catch-all P2034", () => {

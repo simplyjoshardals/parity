@@ -12,6 +12,8 @@ import { anyAlreadyMatched, createMatch, rejected, type RecordRow } from "./shar
 export const controlUnorderedLocks: Strategy = {
   name: "control-unordered-locks",
   kind: "control",
+  isolation: "ReadCommitted",
+  expectedFailures: [],
   async run(tx, { recordIds, leg }) {
     const ids = [...new Set(recordIds)];
     const locked: RecordRow[] = [];
@@ -35,6 +37,8 @@ export const controlUnorderedLocks: Strategy = {
 export const controlNoLock: Strategy = {
   name: "control-no-lock",
   kind: "control",
+  isolation: "ReadCommitted",
+  expectedFailures: [],
   async run(tx, { recordIds, leg }) {
     const ids = [...new Set(recordIds)];
     const rows = await tx.$queryRaw<RecordRow[]>`

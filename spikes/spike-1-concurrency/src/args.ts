@@ -19,6 +19,8 @@ export type HarnessConfig = {
   readonly leg: Leg;
   readonly maxRetries: number;
   readonly json: boolean;
+  /** Print the table as markdown (for RESULT.md) instead of fixed-width text. */
+  readonly markdown: boolean;
 };
 
 export const DEFAULT_CONFIG: HarnessConfig = {
@@ -32,6 +34,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
   leg: "internal_to_provider",
   maxRetries: 5,
   json: false,
+  markdown: false,
 };
 
 export type ParseArgsResult =
@@ -51,6 +54,7 @@ export const USAGE = `Usage: pnpm --filter @parity/spike-1 spike:run [options]
   --leg <name>        ${LEGS.join(" | ")}   (default ${DEFAULT_CONFIG.leg})
   --max-retries <n>   retries of a deadlock or serialization failure, 0 to 20   (default ${DEFAULT_CONFIG.maxRetries})
   --json              print the summaries as JSON on stdout and nothing else
+  --markdown          print the table as a markdown table (cannot be combined with --json)
   --help
 `;
 
@@ -111,6 +115,7 @@ export function parseHarnessArgs(argv: readonly string[]): ParseArgsResult {
         leg: { type: "string" },
         "max-retries": { type: "string" },
         json: { type: "boolean" },
+        markdown: { type: "boolean" },
         help: { type: "boolean" },
       },
     }).values;
@@ -194,6 +199,10 @@ export function parseHarnessArgs(argv: readonly string[]): ParseArgsResult {
     );
   }
 
+  if (values["json"] === true && values["markdown"] === true) {
+    errors.push("--json and --markdown cannot be combined: pick one output format.");
+  }
+
   if (errors.length > 0) return { kind: "error", errors };
   return {
     kind: "config",
@@ -208,6 +217,7 @@ export function parseHarnessArgs(argv: readonly string[]): ParseArgsResult {
       leg,
       maxRetries,
       json: values["json"] === true,
+      markdown: values["markdown"] === true,
     },
   };
 }
