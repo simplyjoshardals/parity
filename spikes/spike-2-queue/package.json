@@ -17,6 +17,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "prisma": "catalog:",
+    "tsx": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

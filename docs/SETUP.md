@@ -520,7 +520,8 @@ pnpm --filter @parity/spike-1 spike:run           # the acceptance run: 2, 4, 8 
 Spike 2 tests the queue and the transaction boundary (ARCHITECTURE.md section 9). T0b.9 is part 2A, atomic
 enqueue: in one `prisma.$transaction` a business row (`spike_order`) and a pg-boss job are written with
 `boss.send(..., { db: fromPrisma(tx) })`, and the tests check that a commit leaves both and a rollback leaves
-neither. T0b.10 to T0b.12 add crash and retry, worker modes and pools, and the outbox comparison.
+neither. T0b.10 is part 2B: a worker process killed with `SIGKILL`, retries with backoff, the dead-letter queue,
+manual requeue and duplicate enqueue. T0b.11 and T0b.12 add worker modes and pools, and the outbox comparison.
 It uses a throwaway database, `recon_spike2`, and never the dev database: `src/env.ts` refuses any URL whose
 database is not `recon_spike2`, because the tests drop the `pgboss` schema.
 
@@ -530,17 +531,21 @@ docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike2"   # on
 # In .env, uncomment SPIKE_2_DATABASE_URL (see .env.example), then:
 pnpm install                                   # also generates the spike's own Prisma client; commit the lockfile change
 pnpm --filter @parity/spike-2 typecheck
-pnpm exec vitest run spikes/spike-2-queue         # 15 URL-parser tests; the database tests skip themselves
-pnpm --filter @parity/spike-2 test:db             # 7 database tests in one file
+pnpm exec vitest run spikes/spike-2-queue         # 88 unit tests; the database tests skip themselves
+pnpm --filter @parity/spike-2 test:db             # 22 database tests in one file (7 from 2A, 15 from 2B, about 25 s)
 ```
 
 - The spike logs in as the superuser, because pg-boss creates its own `pgboss` schema and needs `pgcrypto`. So it
   says nothing about the runtime roles' privileges. The privileged-migration plan is T0b.11.
-- Every run drops the `pgboss` schema and the `spike_order` table and installs pg-boss from scratch (schema version
-  48 with pg-boss 12.40.1).
+- Every run drops the `pgboss` schema and the `spike_order`, `spike_effect` and `spike_partial` tables and installs
+  pg-boss from scratch (schema version 48 with pg-boss 12.40.1).
+- Part 2B starts a child process with `node --import tsx` and kills it with `SIGKILL`, so `tsx` is a devDependency
+  of `@parity/spike-2`. `SIGKILL` also works on Windows. The 2B tests wait for real expiry and backoff, and run the
+  pg-boss supervisor every second instead of every 60 seconds.
 - A queue has to be created (`createQueue`) before the first `send`. `start()` does not create queues.
-- `pnpm install` adds `@parity/spike-2` to `pnpm-lock.yaml`. Commit it: CI installs with `--frozen-lockfile`.
-- The root `pnpm test` runs the URL-parser tests and skips the database tests, because it does not read `.env`. Do
+- `pnpm install` adds `@parity/spike-2` to `pnpm-lock.yaml`, and T0b.10 adds `tsx` to it. Commit it: CI installs
+  with `--frozen-lockfile`.
+- The root `pnpm test` runs the unit tests and skips the database tests, because it does not read `.env`. Do
   not export `SPIKE_2_DATABASE_URL` in your shell before running it. The database tests are not part of CI.
 - `pnpm test:db` (the `packages/db` one) runs every `.db.test.ts` file in the repo with `.env` loaded. With
   `SPIKE_2_DATABASE_URL` set it also runs this spike's database tests, which only touch `recon_spike2`.

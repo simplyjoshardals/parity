@@ -4,6 +4,7 @@ import type { PgBoss } from "pg-boss";
 import { fromPrisma } from "pg-boss";
 import { Prisma, type PrismaClient } from "./db.js";
 import { QUEUE_NAME } from "./queue.js";
+import { parseDedupe, type Dedupe, type DedupeError } from "./validate.js";
 
 export interface OrderJobPayload {
   readonly ref: string;
@@ -14,8 +15,17 @@ export type EnqueueError =
   | { readonly kind: "duplicate_ref" }
   /** pg-boss threw while sending. The business row was rolled back with it. */
   | { readonly kind: "enqueue_failed"; readonly message: string }
-  /** pg-boss answered without a job id (it declined to create one). The row was rolled back. */
+  /** pg-boss answered without a job id and no dedupe was asked for. The row was rolled back. */
   | { readonly kind: "no_job_created" }
+  /**
+   * A dedupe was asked for and pg-boss answered without a job id, which is how it refuses a second
+   * job for the same key. The row was rolled back, so "a row exists only with its job" still holds.
+   * A caller handling a replayed event can treat this as "already queued". pg-boss does not say WHY
+   * it returned null, so the reason is inferred from the dedupe option.
+   */
+  | { readonly kind: "duplicate_job" }
+  /** The dedupe option was malformed. Nothing was written. */
+  | DedupeError
   /** Anything else that aborted the transaction (including a throwing `afterSend` hook). */
   | { readonly kind: "transaction_failed"; readonly message: string };
 
@@ -31,6 +41,8 @@ export interface EnqueueOptions {
    * it to throw (rollback), and to look at the database from outside while the transaction is open.
    */
   readonly afterSend?: (jobId: string) => Promise<void> | void;
+  /** Ask pg-boss to refuse a second job for the same key (T0b.10). See `Dedupe`. */
+  readonly dedupe?: Dedupe;
 }
 
 class EnqueueFailure extends Error {
@@ -58,19 +70,35 @@ export async function createOrderWithJob(
   options: EnqueueOptions = {},
 ): Promise<EnqueueResult> {
   const queue = options.queue ?? QUEUE_NAME;
+  const dedupe = parseDedupe(options.dedupe);
+  if (!dedupe.ok) return { ok: false, error: dedupe.error };
+  const key = dedupe.value;
+
   try {
     return await prisma.$transaction(async (tx) => {
       const order = await tx.spike_order.create({ data: { ref: payload.ref } });
 
       let jobId: string | null;
       try {
-        jobId = await boss.send(queue, { ...payload }, { db: fromPrisma(tx) });
+        jobId = await boss.send(
+          queue,
+          { ...payload },
+          {
+            db: fromPrisma(tx),
+            ...(key === undefined ? {} : { singletonKey: key.key }),
+            ...(key?.windowSeconds === undefined ? {} : { singletonSeconds: key.windowSeconds }),
+          },
+        );
       } catch (error) {
         throw new EnqueueFailure({ kind: "enqueue_failed", message: messageOf(error) });
       }
       // A business write that was meant to have a job must not commit without one, so a null id
       // aborts the transaction like a throw does.
-      if (jobId === null) throw new EnqueueFailure({ kind: "no_job_created" });
+      if (jobId === null) {
+        throw new EnqueueFailure(
+          key === undefined ? { kind: "no_job_created" } : { kind: "duplicate_job" },
+        );
+      }
 
       await options.afterSend?.(jobId);
       return { ok: true as const, orderId: order.id, jobId };
