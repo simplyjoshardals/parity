@@ -201,8 +201,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Strategies 2 to 5 (optimistic, serializable with retry, index only, advisory locks), measurements, `RESULT.md` and an ADR. Done in ADR 0017 (strategy 1 chosen, advisory locks the fallback), evidence in `spikes/spike-1-concurrency/RESULT.md`.
   - Done when: The chosen strategy is recorded with throughput and retry numbers.
   - Needs: T0b.7
-- [ ] **T0b.9. Spike 2A: pg-boss with Prisma, atomic enqueue** (3h) **RISKY** **NEW**
-  - Build: Enqueue inside `prisma.$transaction` with `fromPrisma(tx)`. Test commit and rollback.
+- [x] **T0b.9. Spike 2A: pg-boss with Prisma, atomic enqueue** (3h) **RISKY** **NEW**
+  - Build: Enqueue inside `prisma.$transaction` with `fromPrisma(tx)`. Test commit and rollback. Done in `spikes/spike-2-queue` (evidence and exact versions in its `RESULT.md`; the Spike 2 ADR comes with T0b.12).
   - Done when: Rollback leaves neither the row nor the job. Commit leaves both.
   - Needs: S0
 - [ ] **T0b.10. Spike 2B: crash, retry, dead letter, duplicates** (3h) **RISKY** **NEW**
@@ -864,7 +864,7 @@ The riskiest or least familiar parts are early on purpose. Each row names the ta
 | --- | --- | --- | --- | --- |
 | Prisma 7 with the custom SQL (partial indexes, CHECKs, triggers, generated columns, composite keys) | T0.3, T0.4 | Verified in T0.4 (Prisma 7.10.1, PostgreSQL 17): the SQL applies as written and the 84 checks pass. Prisma models partial indexes (preview feature) but not CHECKs, triggers or policies, so `migrate diff` cannot guard those. Prisma also sees no grants and does not notice an edited applied migration, so the static migration tests stay in CI (`docs/prisma-drift.md`) | CI runs both the 84 checks and `migrate diff --exit-code` | Run the SQL migrations with a small runner, and use Prisma for queries only (or Kysely for the write path) |
 | Better Auth with Fastify, Prisma 7 and cookies across the proxy | T0b.2, T0b.3, T1.1 | Verified in T0b.2 and T0b.3 (Better Auth 1.7.30, `@fastify/rate-limit` 11.3.0): roles, base path, body handling and rate limiting work as ADR 0016 records. Still unverified: cookies across three processes (T0b.4) and the proxy (T0b.6) | Spike 3 scenarios 3 to 5 | Another auth library, or sessions built on audited primitives, keeping the single-origin design |
-| pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12 | The Prisma adapter, rollback behaviour and privileges are unverified | Spike 2 scenarios 1, 2, 7 | Outbox table with a relay (already designed and compared in T0b.12) |
+| pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12 | Verified in T0b.9 (pg-boss 12.40.1, Prisma 7.10.1): the Prisma adapter joins the transaction, and commit and rollback behave as designed. Still unverified: send-only mode, who creates the queues, pool sizes and privileges | Spike 2 scenario 7 (scenarios 1 and 2 done in T0b.9) | Outbox table with a relay (already designed and compared in T0b.12) |
 | Locking strategy under contention | T0b.7, T0b.8, T4b.2, T4b.5 | A double match is the failure the project exists to prevent | Spike 1, then the concurrency test on the real code | Decided in ADR 0017: ordered `FOR UPDATE` plus the unique index. Advisory locks are the measured fallback; serializable with retry and optimistic version were measured and rejected. The unique index is the safety net regardless |
 | Matching semantics | T4a.3, T4a.7 | Fees, refunds and batches create ambiguous cases | T4a.3 must read cleanly as data before engine code | Narrow the rules (for example no refunds inside batches) and push the rest to manual match |
 | Trail derivation speed | T2.1, T2.10 | Several joins per row | T2.3 benchmark at 100k records | Compute only visible columns, cache, or precompute per record |

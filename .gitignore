@@ -11,6 +11,8 @@ packages/db/src/generated/
 spikes/spike-3-fastify/src/generated/
 # Spike 1 (T0b.7) has its own Prisma client for the three spike_* tables, rebuilt by `pnpm install`.
 spikes/spike-1-concurrency/src/generated/
+# Spike 2 (T0b.9) has its own Prisma client for the spike_order table, rebuilt by `pnpm install`.
+spikes/spike-2-queue/src/generated/
 
 # Secrets never go in git. Commit .env.example only.
 .env

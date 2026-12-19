@@ -515,6 +515,37 @@ pnpm --filter @parity/spike-1 spike:run           # the acceptance run: 2, 4, 8 
   `src/errors.ts` reads that field first. `test/spike-1.db.test.ts` provokes all three against a real
   database, so an upgrade that moves the field fails a test.
 
+## Spike 2: pg-boss with Prisma (T0b.9 to T0b.12)
+
+Spike 2 tests the queue and the transaction boundary (ARCHITECTURE.md section 9). T0b.9 is part 2A, atomic
+enqueue: in one `prisma.$transaction` a business row (`spike_order`) and a pg-boss job are written with
+`boss.send(..., { db: fromPrisma(tx) })`, and the tests check that a commit leaves both and a rollback leaves
+neither. T0b.10 to T0b.12 add crash and retry, worker modes and pools, and the outbox comparison.
+It uses a throwaway database, `recon_spike2`, and never the dev database: `src/env.ts` refuses any URL whose
+database is not `recon_spike2`, because the tests drop the `pgboss` schema.
+
+```bash
+docker compose up -d --wait db
+docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike2"   # once
+# In .env, uncomment SPIKE_2_DATABASE_URL (see .env.example), then:
+pnpm install                                   # also generates the spike's own Prisma client; commit the lockfile change
+pnpm --filter @parity/spike-2 typecheck
+pnpm exec vitest run spikes/spike-2-queue         # 15 URL-parser tests; the database tests skip themselves
+pnpm --filter @parity/spike-2 test:db             # 7 database tests in one file
+```
+
+- The spike logs in as the superuser, because pg-boss creates its own `pgboss` schema and needs `pgcrypto`. So it
+  says nothing about the runtime roles' privileges. The privileged-migration plan is T0b.11.
+- Every run drops the `pgboss` schema and the `spike_order` table and installs pg-boss from scratch (schema version
+  48 with pg-boss 12.40.1).
+- A queue has to be created (`createQueue`) before the first `send`. `start()` does not create queues.
+- `pnpm install` adds `@parity/spike-2` to `pnpm-lock.yaml`. Commit it: CI installs with `--frozen-lockfile`.
+- The root `pnpm test` runs the URL-parser tests and skips the database tests, because it does not read `.env`. Do
+  not export `SPIKE_2_DATABASE_URL` in your shell before running it. The database tests are not part of CI.
+- `pnpm test:db` (the `packages/db` one) runs every `.db.test.ts` file in the repo with `.env` loaded. With
+  `SPIKE_2_DATABASE_URL` set it also runs this spike's database tests, which only touch `recon_spike2`.
+- Evidence and exact versions: `spikes/spike-2-queue/RESULT.md`.
+
 ## Layout
 
 `apps/web`, `apps/api`, `apps/worker`, `packages/{contracts,domain,application,db}` and

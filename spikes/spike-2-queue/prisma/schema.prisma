@@ -1,0 +1,20 @@
+// Spike 2 (T0b.9): one table that stands for "the business write" that a job must be atomic with.
+// It is built by src/setup.ts, never by `prisma migrate`: this file only gives the client its
+// model, and `prisma generate` is the only Prisma command used here. The pgboss schema is created
+// by pg-boss itself (boss.start()) and is not modelled here.
+
+generator client {
+  provider = "prisma-client"
+  // Generated code is build output: gitignored and rebuilt by `pnpm install` (postinstall).
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model spike_order {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ref        String   @unique
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+}
