@@ -9,7 +9,11 @@ export async function dropBossSchema(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS ${BOSS_SCHEMA} CASCADE`);
 }
 
-/** pg-boss needs pgcrypto; the superuser login the spike uses can create it. */
+/**
+ * Creates the business table. The pgcrypto line predates 2C and is kept so 2A and 2B run as they
+ * did: pg-boss itself does NOT need pgcrypto (2C installs it with the extension absent, and
+ * gen_random_uuid() has been in PostgreSQL itself since 13).
+ */
 export async function prepareBusinessTable(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe("CREATE EXTENSION IF NOT EXISTS pgcrypto");
   await prisma.$executeRawUnsafe("DROP TABLE IF EXISTS spike_order");
@@ -53,4 +57,18 @@ export async function clearScenarioData(
 ): Promise<void> {
   await prisma.$executeRawUnsafe("TRUNCATE spike_order, spike_effect, spike_partial");
   await prisma.$executeRaw`DELETE FROM pgboss.job WHERE name = ANY(${[...queues]}::text[])`;
+}
+
+/**
+ * Spike 2C (T0b.11): the runtime roles get exactly the table access the business code uses. The
+ * spike tables are created by the superuser, so the roles have nothing on them until this runs.
+ * Call it after prepareBusinessTable and prepareEffectTables (which recreate the tables).
+ */
+export async function grantRuntimeAccess(prisma: PrismaClient): Promise<void> {
+  // The API writes the order row (INSERT ... RETURNING needs SELECT too).
+  await prisma.$executeRawUnsafe("GRANT SELECT, INSERT ON spike_order TO recon_api");
+  // The worker writes the effect, and the transactional handler writes the partial row.
+  await prisma.$executeRawUnsafe(
+    "GRANT SELECT, INSERT ON spike_effect, spike_partial TO recon_worker",
+  );
 }

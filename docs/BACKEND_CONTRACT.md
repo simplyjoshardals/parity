@@ -221,7 +221,7 @@ The client turns `action` plus `after` into a sentence from one shared mapping t
 | `POST /api/v1/ops/sync/{accountId}/run` | D | Trigger a pull now |
 | `GET /api/v1/audit` | Any | Filters: `entityType`, `entityId`, `actorUserId`, `action`, `from`, `to`, `correlationId`. Keyset |
 
-Job state names and the queue-statistics source (pg-boss API or direct reads) are **unverified** and must be confirmed in Spike 2. The response shape above is the contract either way.
+Job state names and the queue-statistics source were confirmed in Spike 2 (T0b.11). The states are `created`, `retry`, `active`, `completed`, `cancelled` and `failed`. "Dead letter" is not a state but a separate queue, so `GET /ops/jobs?state=` filters on a queue and a state together. Counts are read with SQL grouped by state on the `pgboss` job table, not with pg-boss's `getQueueStats`. The response shape above is unchanged.
 
 ### 3.8 Simulator (404 unless `SIMULATOR_ENABLED=true`)
 
@@ -456,7 +456,7 @@ These are applied to ARCHITECTURE.md as an "Amendments from the UI contract" blo
 
 | Item | Settle in |
 | --- | --- |
-| Job state names and queue-stats source for `/ops/jobs*` | Spike 2 |
+| Job state names and queue-stats source for `/ops/jobs*` | Settled in Spike 2 (T0b.11); see ARCHITECTURE.md section 3.7 |
 | Admin user management approach (Better Auth admin plugin or custom routes) and how `isActive` blocks sessions | Spike 3 |
 | Trail derivation performance on 100k records | Slice S2 |
 | Prisma 7 handling of identity columns added by migration 0013 | First migration |

@@ -209,8 +209,8 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: SIGKILL mid-job, retries with backoff, dead-letter arrival and manual requeue, singleton keys for duplicate enqueue. Done in `spikes/spike-2-queue` (evidence in its `RESULT.md`, part 2B; the Spike 2 ADR comes with T0b.12).
   - Done when: Scenarios 3 to 5 pass. No lost job, no duplicated effect.
   - Needs: T0b.9
-- [ ] **T0b.11. Spike 2C: worker modes, pools, privileges** (3h) **RISKY** **NEW**
-  - Build: Confirm a transactional worker does not enlist Prisma writes, API in send-only mode, separate pools, a 200-request webhook burst, the privileged migration plan (`pgcrypto`, `CREATE`), job state names and the queue-stats source.
+- [x] **T0b.11. Spike 2C: worker modes, pools, privileges** (3h) **RISKY** **NEW**
+  - Build: Confirm a transactional worker does not enlist Prisma writes, API in send-only mode, separate pools, a 200-request webhook burst, the privileged migration plan (who owns the schema, what each runtime role may do), job state names and the queue-stats source. Done in `spikes/spike-2-queue` (evidence in its `RESULT.md`, part 2C; the Spike 2 ADR comes with T0b.12).
   - Done when: Scenarios 6, 7 and 9 pass. State names and stats approach recorded for `/ops/jobs`.
   - Needs: T0b.10
 - [ ] **T0b.12. Spike 2D: outbox comparison and decision** (3h) **RISKY**

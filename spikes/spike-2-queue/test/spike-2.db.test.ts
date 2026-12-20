@@ -1,8 +1,9 @@
 // Database tests for Spike 2: part 2A (T0b.9, atomic enqueue with pg-boss and Prisma) and part 2B
 // (T0b.10, crash, retry, dead letter and duplicates). They need SPIKE_2_DATABASE_URL (a throwaway
 // database named recon_spike2, see docs/SETUP.md, "Spike 2") and skip themselves without it. One
-// file for both parts, because every run drops and rebuilds the pgboss schema and the spike tables
-// (`test:db` also passes --no-file-parallelism): two files could drop each other's schema mid-run.
+// file for these two parts, because every run drops and rebuilds the pgboss schema and the spike
+// tables. Part 2C (T0b.11) is in spike-2c.db.test.ts, which does the same: the two files can only
+// share the database because `test:db` passes --no-file-parallelism, so never run them in parallel.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";

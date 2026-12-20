@@ -12,6 +12,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
+    "fastify": "catalog:",
     "pg-boss": "catalog:"
   },
   "devDependencies": {
