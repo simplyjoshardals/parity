@@ -1,12 +1,13 @@
-# Spike 2, parts 2A, 2B and 2C (T0b.9 to T0b.11): atomic enqueue, crash, retry, dead letter, duplicates, modes, pools, privileges
+# Spike 2, parts 2A to 2D (T0b.9 to T0b.12): atomic enqueue, crash, retry, dead letter, duplicates, modes, pools, privileges, outbox comparison
 
 Question (ARCHITECTURE.md section 9, Spike 2): inside one `prisma.$transaction`, can a business row
 and a pg-boss job be written so that both exist after commit and neither exists after rollback?
 
 Scope: part 2A (T0b.9) is scenarios 1 (commit), 2 (rollback) and 8 (environment compatibility). Part 2B
 (T0b.10, below) is scenarios 3 (crash), 4 (retry and dead letter) and 5 (duplicates). Scenarios 6, 7 and 9 are
-T0b.11 (part 2C, below), and part B (the outbox) with the ADR is T0b.12. No task has an ADR of its own: the Spike 2
-ADR is written in T0b.12, with measurements from all four tasks.
+T0b.11 (part 2C, below), and part B (the outbox comparison) is T0b.12 (part 2D, below). No task before T0b.12 had an
+ADR of its own: the Spike 2 ADR is `docs/adr/0018-queue-and-transaction-boundary.md`, written in T0b.12 with
+measurements from all four tasks.
 
 ## Part 2A (T0b.9): atomic enqueue
 
@@ -118,8 +119,8 @@ requeue tests fail.
 Scenarios 6, 7 and 9 pass, and the job state names and the statistics source for `/ops/jobs*` are settled. Evidence is
 `test/spike-2c.db.test.ts` (23 database tests in four groups) plus the unit tests for `src/roles-env.ts`,
 `src/privileges.ts`, `src/job-stats.ts`, `src/burst.ts` and `src/proc-protocol.ts` (38). It needs the three role URLs
-for the groups that log in as a runtime role (see How to run). Run on PostgreSQL 16 in a sandbox; **not yet run on the
-Compose PostgreSQL 17 or on Windows.**
+for the groups that log in as a runtime role (see How to run). Run on PostgreSQL 16 in a sandbox, and by the author on the
+project stack (Windows, PostgreSQL 17.12, Node 26.14.0, 21 Dec 2026): all 23 pass there too.
 
 | Scenario                      | What the tests show                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -207,6 +208,111 @@ and the positive tests (send, run, retry, dead-letter, supervise) fail if one is
 - **Cron** (`schedule`), **reindex as a non-owner** and **queues with their own table** (`partition: true`) were not
   exercised. Each is likely to need more grants (the schedule table, ownership, new tables). Add a test with each feature.
 
+## Part 2D (T0b.12): outbox comparison and decision
+
+**Decision: pg-boss with transactional enqueue stays** (ADR 0018, Accepted).
+The outbox passes scenarios 2 to 4, but it needs about 55 percent more owned code than the pg-boss path before the
+scheduler and retention the plan needs, and it drained slower in every pair of runs. The rule that decided this is in the
+ADR and in `src/loc-manifest.ts`; it was fixed before any outbox code existed. Evidence is `test/spike-2d.db.test.ts` (26
+database tests) plus 35 unit tests (`outbox-policy`, `stats`, `loc`). Run in a sandbox (PostgreSQL 16, three runs) and by the author on the
+project stack (Windows, PostgreSQL 17.12 in Docker Compose, Node 26.14.0, four runs, 21 Dec 2026); both give the same verdict.
+
+Two outboxes were built, because "outbox" means two things. The one that runs the work itself is the real comparison. The
+other is the documented fallback: the same table and claim, but the relay's handler calls `boss.send`.
+
+| File                                                     | What it is                                                                                                                                                        |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/outbox.ts`                                          | The table (raw SQL, not in `schema.prisma`), the atomic enqueue (order row and outbox row in one Prisma transaction), and a negative control.                     |
+| `src/outbox-policy.ts`                                   | The pure rules: option checks, the retry decision (same formula as pg-boss, from `src/backoff.ts`), the error text.                                               |
+| `src/outbox-relay.ts`                                    | Claim with `FOR UPDATE SKIP LOCKED` and a lease, complete and fail (guarded by the attempt number), reap expired leases, requeue a dead row, and the worker loop. |
+| `src/outbox-handler.ts`                                  | The same business handler as `src/handlers.ts`, so both paths run the same logic.                                                                                 |
+| `src/outbox-deliver-boss.ts`                             | The fallback: a handler that sends the row to pg-boss, with or without a dedupe key.                                                                              |
+| `src/outbox-crash-worker.ts`                             | The child process that gets `SIGKILL`, like `src/crash-worker.ts`. `src/process.ts` gained an optional `script` field to start it.                                |
+| `src/loc.ts`, `src/loc-manifest.ts`, `src/loc-report.ts` | The owned-code count and the rule's constants. `pnpm --filter @parity/spike-2 loc` prints it.                                                                     |
+| `src/stats.ts`, `src/outbox-audit.ts`                    | Percentiles and plain-SQL views of `spike_outbox` for the tests.                                                                                                  |
+
+### What the tests show
+
+| Scenario | Test                                                             | What it proves                                                                                                                                                                                                             |
+| -------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2        | commit, rollback, duplicate, input, visibility, negative control | The order row and the outbox row commit or roll back together, checked with plain SQL from a second connection. An outbox insert on another connection leaves an orphan after rollback, so the rollback test would notice. |
+| 3        | crash after a partial write                                      | `SIGKILL` leaves the row `claimed`. After the 2 s lease a worker takes it back, the retry applies the effect once, and there is no lost row and no extra row. 2029 ms from the kill to the retry's claim.                  |
+| 3        | crash after the effect                                           | The retry finds the effect already applied (`applied` false) and skips it.                                                                                                                                                 |
+| 3        | crash on the last allowed attempt                                | With `retryLimit` 0 the expired lease sends the row to `dead` (`last_error` "lease expired"), and it is not claimed again. Without this the row would be claimed without end.                                              |
+| 3        | lease lost                                                       | A worker that outruns its lease is refused both a late `complete` and a late `fail`: the newer attempt's state stands.                                                                                                     |
+| 3        | concurrent claims, skipped lock                                  | Four claimers over 200 rows get each row once. A row another transaction has locked is skipped, in under a second, and claimed afterwards.                                                                                 |
+| 4        | retry, backoff, dead letter                                      | Three attempts, gaps of 1.51 s and 2.52 s inside the windows [1, 2] and [2, 4], then `dead` with the message. A handler that fails twice and then succeeds is not dead.                                                    |
+| 4        | requeue                                                          | A dead row is requeued to attempt 1 and applies its effect once. Refusals are typed (`invalid_id`, `not_found`, `wrong_topic`, `wrong_state`). Five simultaneous requeues: one wins.                                       |
+| relay    | hand-over, crash window, failure                                 | pg-boss runs what the relay sends. A relay that dies after `send` sends again: with a dedupe key pg-boss holds one job, without it two, and the effect lands once either way. A send to a missing queue ends `dead`.       |
+
+Mutation check (done once by hand, not kept in the suite): dropping the attempt guard from `completeRow` fails the lease-lost
+test; dropping `SKIP LOCKED` fails the skipped-lock test; inserting on the outer client instead of the transaction fails the
+rollback and visibility tests; making the reaper never dead-letter fails the last-attempt test.
+
+### Numbers
+
+**The author's runs** (Windows, PostgreSQL 17.12 in Docker Compose, Node 26.14.0. Run 1 is the full `test:db`, runs 2 to 4 are
+`pnpm --filter @parity/spike-2 test:db -t measurement`. Each cell is a run, in order. The crash and backoff rows come from run 1
+only, because the measurement filter does not run those tests):
+
+| Measure                                     | pg-boss                 | Outbox                      |
+| ------------------------------------------- | ----------------------- | --------------------------- |
+| Owned code, lines (declaration count)       | 304                     | 472 (+17 for the relay)     |
+| Enqueue transaction p50, ms (n=300)         | 10.0, 11.3, 10.6, 14.5  | 8.5, 9.6, 9.2, 12.5         |
+| Enqueue transaction p95, ms                 | 14.6, 14.8, 14.1, 39.0  | 12.2, 13.7, 12.0, 36.8      |
+| Commit to effect p50, ms (n=24, 0.5 s poll) | 232, 183, 222, 210      | 241, 282, 303, 258          |
+| Commit to effect p95, ms                    | 482, 493, 494, 446      | 413, 507, 521, 494          |
+| Drain 1,000 jobs, 1 worker, jobs/s          | 191, 122, 147, 148      | 92, 115, 124, 98            |
+| Drain 1,000 jobs, 4 workers, jobs/s         | 602, 695, 480, 691      | 338, 333, 231, 403          |
+| SIGKILL to the job running again, ms        | 2205 (to `retry` state) | 2093 (to the retry's claim) |
+| Backoff gaps, windows [1, 2] and [2, 4], s  | 2.05, 3.06              | 1.57, 3.60                  |
+
+**The sandbox** (PostgreSQL 16.16, Node 22.24, three runs, pg-boss and outbox interleaved inside each run; each cell is a run):
+
+| Measure                                     | pg-boss                 | Outbox                      |
+| ------------------------------------------- | ----------------------- | --------------------------- |
+| Enqueue transaction p50, ms (n=300)         | 2.8, 2.7, 2.5           | 2.1, 1.9, 1.8               |
+| Enqueue transaction p95, ms                 | 6.4, 6.2, 6.3           | 6.0, 4.3, 4.1               |
+| Commit to effect p50, ms (n=24, 0.5 s poll) | 243, 237, 309           | 187, 276, 168               |
+| Commit to effect p95, ms                    | 483, 482, 467           | 479, 506, 370               |
+| Drain 1,000 jobs, 1 worker, jobs/s          | 1032, 1012, 1161        | 763, 825, 809               |
+| Drain 1,000 jobs, 4 workers, jobs/s         | 1330, 1098, 1425        | 901, 928, 938               |
+| SIGKILL to the job running again, ms        | 2871 (to `retry` state) | 2029 (to the retry's claim) |
+| Backoff gaps, windows [1, 2] and [2, 4], s  | 1.50, 4.00              | 1.51, 2.52                  |
+
+Drain used batches of 10, a 0.5 s poll and an immediate re-poll after a full batch on both sides (pg-boss with
+`burstWhenBatchFull`). Latency is bound by the poll interval on both sides. The two crash figures end at different points
+(pg-boss's when the job is back in `retry`, the outbox's at the retry's claim), so they are not a ranking. Absolute figures are several times lower on the author's machine (enqueue 10 to 14 ms against 2.7 ms), which is a property of
+that machine; run 4 had a noisy enqueue tail on both paths. Across the 14 pairs of runs the outbox enqueues faster every time (p50
+13 to 15 percent lower on the author's machine, 25 to 30 in the sandbox) and drains slower every time. At 4 workers the drain is
+42 to 52 percent lower on the author's machine (median 48) and 15 to 34 in the sandbox (median 30). At 1 worker it varies widely:
+6 to 52 percent lower on the author's machine (median 28) and 18 to 30 in the sandbox (median 22). Commit-to-effect latency is
+bound by the poll interval on both sides, but on the author's machine the outbox's p50 was 48 to 99 ms higher in runs 2 to 4
+(equal in run 1 and in the sandbox). That is unexplained and small beside the poll interval.
+
+### Findings
+
+1. **A crash on the last allowed attempt needs an explicit rule.** An expired lease counts as an attempt. Without a check
+   against the retry limit the row would be claimed again forever. pg-boss does this already; the outbox has to (`reapExpired`).
+2. **The claim is a lease, not a held lock.** The row lock lasts one statement, so no transaction stays open while a handler
+   runs (2C measured what an open one costs). The price is the reaper, and a guard so a worker that lost its lease cannot
+   overwrite a newer attempt.
+3. **Disjoint claims do not prove `SKIP LOCKED`.** Four claimers get every row exactly once even with a plain `FOR UPDATE`
+   (in READ COMMITTED the others wait, then find the row taken). Only the "locked row is skipped, not waited for" test tells them
+   apart, which is why it exists and why the other test's title does not mention `SKIP LOCKED`.
+4. **The outbox completes row by row and drained slower.** Per-row completion is the likely cause: about two statements per job
+   against about one for pg-boss, which completes a batch at once. The 4-worker ratio is about one to two in all four of the
+   author's runs (0.48 to 0.58), which fits. The 1-worker ratio varied too much (0.48 to 0.94) to support it. Not tested: a
+   batched `UPDATE` was not built, so the rule judged the code as written.
+5. **pg-boss 12 has opt-in `notify` wake-ups and `burstWhenBatchFull`** (found in its types). An outbox could `pg_notify` inside
+   the transaction. Both paths were measured poll-only.
+6. **The relay adds one failure window.** The send is a separate write, so a crash between it and the row's completion sends
+   twice. The idempotent handler is the guarantee; a `singletonKey` equal to the outbox row id is a best-effort second layer
+   (a time slot, 2B finding 1).
+7. **The outbox stores only a cut message,** not the stack trace. pg-boss's dead-letter copy keeps the whole error (2B finding 8).
+8. **Differences from pg-boss that were not equalised:** an expired lease is runnable at once, without the retry delay, and the
+   outbox has no retention, no scheduler, no queue statistics and no priority or singleton rule.
+
 ## Versions (scenario 8)
 
 Pinned in `pnpm-workspace.yaml` (exact, like every other tool):
@@ -234,37 +340,43 @@ pnpm install
 pnpm --filter @parity/spike-2 test:db
 ```
 
-Without `SPIKE_2_DATABASE_URL` the database tests skip themselves; `pnpm test` still runs the 126 unit
+Without `SPIKE_2_DATABASE_URL` the database tests skip themselves; `pnpm test` still runs the 161 unit
 tests. Without the three role URLs only the 2C transactional-worker group runs; the other 2C groups skip. The URL must name the database `recon_spike2`: the tests drop the `pgboss` schema and the spike
 tables. Part 2B starts a child process, so it needs `tsx` (a devDependency of this package, installed by
 `pnpm install`). `SIGKILL` works on Windows as well as Linux, unlike `SIGTERM`, so these tests are not skipped there (confirmed on the author's Windows machine).
 The 2B tests take 20 to 25 seconds in total (real expiry and backoff waits). The 2C tests take about a minute, half of
-it the 30-second handler. Part 2C also starts two child processes and stops them with a `stop` line on stdin, which works
+it the 30-second handler. The 2D tests take about a minute (lease and backoff waits, and the measurements, which have no
+pass or fail threshold on time: they print `[2D]` lines). `pnpm --filter @parity/spike-2 loc` reprints the owned-code count. Part 2C also starts two child processes and stops them with a `stop` line on stdin, which works
 on Windows, unlike a `SIGTERM`.
 
 ## Runs
 
-| Where                                               | Result                                                                                                                                                                                                     |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sandbox: Node 22.24, PostgreSQL 16.16, pnpm 12.26.0 | 2A: 7 database tests and 15 parser tests pass                                                                                                                                                              |
-| Project stack: Compose PostgreSQL 17, Node 24       | 2A: all tests pass (run by the author, 19 Dec 2026)                                                                                                                                                        |
-| Sandbox: Node 22.24, PostgreSQL 16 (apt), npm       | 2B: 88 unit and 22 database tests (7 from 2A, 15 from 2B) pass; the database file passed in 3 runs in a row. Packages were installed with npm at the pinned versions, because pnpm was not available there |
-| Author's machine: Windows, project stack            | 2B: 88 unit and 22 database tests pass (19 Dec 2026). `SIGKILL` works on Windows. Crash recovery 1992 ms, backoff gaps 2.05 s and 4.05 s                                                                   |
-| Sandbox: Node 24.24, PostgreSQL 16.16, pnpm 12.26.0 | 2C: 126 unit and 45 database tests pass together (171), typecheck clean. Burst of 200: all accepted in about 1 s, peaks 5 and 1 connections. 30 s handler: transaction open 29.9 s                         |
-| Project stack: Compose PostgreSQL 17, Node 24       | 2C: **not yet run.** Run it and add the result here (the transactional-worker timeout uses `transaction_timeout`, new in 17)                                                                               |
+| Where                                               | Result                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sandbox: Node 22.24, PostgreSQL 16.16, pnpm 12.26.0 | 2A: 7 database tests and 15 parser tests pass                                                                                                                                                                                                                                        |
+| Project stack: Compose PostgreSQL 17, Node 24       | 2A: all tests pass (run by the author, 19 Dec 2026)                                                                                                                                                                                                                                  |
+| Sandbox: Node 22.24, PostgreSQL 16 (apt), npm       | 2B: 88 unit and 22 database tests (7 from 2A, 15 from 2B) pass; the database file passed in 3 runs in a row. Packages were installed with npm at the pinned versions, because pnpm was not available there                                                                           |
+| Author's machine: Windows, project stack            | 2B: 88 unit and 22 database tests pass (19 Dec 2026). `SIGKILL` works on Windows. Crash recovery 1992 ms, backoff gaps 2.05 s and 4.05 s                                                                                                                                             |
+| Sandbox: Node 24.24, PostgreSQL 16.16, pnpm 12.26.0 | 2C: 126 unit and 45 database tests pass together (171), typecheck clean. Burst of 200: all accepted in about 1 s, peaks 5 and 1 connections. 30 s handler: transaction open 29.9 s                                                                                                   |
+| Sandbox: Node 22.24, PostgreSQL 16.16, pnpm 12.26.0 | 2D: 161 unit and 71 database tests pass together (22 + 23 + 26, run with the three role URLs set), typecheck clean. The 2D file alone: 26 tests in 61 s. Measurements: three runs, see Part 2D                                                                                       |
+| Author's machine: Windows, project stack            | 2D: 161 unit and 71 database tests pass (22 + 23 + 26, 21 Dec 2026), typecheck clean. The 2D file took 85.6 s and the three database files 169 s. Numbers in Part 2D                                                                                                                 |
+| Author's machine: Windows, project stack            | 2C: all 23 database tests pass (21 Dec 2026, in the same run as 2D). A 30 s handler kept its transaction open for up to 30.0 s. Burst of 200: all accepted, p50 635 ms, p95 915 ms, peaks 5 Prisma and 1 pg-boss connection. A Prisma pool of 1 accepted 32 and refused 168 with 503 |
 
 ## Not covered here
 
 Parts 2A and 2B use one full-mode instance and the superuser login. Part 2C adds the modes and the runtime roles. Not
 covered anywhere: crash recovery at the default 60 s supervisor, `heartbeatSeconds`, cron under the worker role,
 `REINDEX` as a non-owner, queues with their own table, `persistQueueStats`, a request holding a Prisma transaction while
-it waits for a second connection, the real webhook route and its cost (T8.3), and PostgreSQL 17 and Windows for 2C. The
-outbox comparison is T0b.12.
+it waits for a second connection, the real webhook route and its cost (T8.3). The outbox comparison is part 2D; what it did not
+cover is listed in ADR 0018.
 
 ## Docs to fold in at T0b.14
 
-ARCHITECTURE.md section 3.7 and the verification log, BACKEND_CONTRACT.md (section 3.7 and the open items),
-BUILD_PLAN.md and docs/SETUP.md ("Spike 2") already carry the T0b.9 to T0b.11 results. Still to close at T0b.14: the
-Spike 2 text in section 9 (scenarios 1 to 9 are done here, part B is T0b.12), and the wrong "required by pg-boss" comment
-on `pgcrypto` in `infra/postgres/init/01-roles-and-extensions.sql`. Migration `0001` carries the same comment: it is
-already applied, so leave it.
+ARCHITECTURE.md section 3.7, the T0b.9 to T0b.12 entries of BUILD_PLAN.md, docs/SETUP.md ("Spike 2") and the open items of
+BACKEND_CONTRACT.md carry the results up to T0b.12. Still to close at T0b.14: the Spike 2 text in ARCHITECTURE.md section 9
+(scenarios 1 to 9 and part B are done here), the outbox comparison in the "What the spikes change" table and the verification
+log (ARCHITECTURE.md and the BUILD_PLAN.md verification row, which still list send-only mode, queue creation, pools and
+privileges as unverified although T0b.11 did them), the DATA_MODEL.md open-items row "Runtime privileges pg-boss needs for the
+API (send-only) and worker" (settled in T0b.11), and the wrong "required by pg-boss" comment on `pgcrypto` in
+`infra/postgres/init/01-roles-and-extensions.sql` and in DATA_MODEL.md. Migration `0001` carries the same comment: it is already
+applied, so leave it.

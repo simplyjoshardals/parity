@@ -7,6 +7,7 @@
     "generate": "prisma generate",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
+    "loc": "node --import tsx src/loc-report.ts",
     "test:db": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run .db.test.ts --no-file-parallelism"
   },
   "dependencies": {

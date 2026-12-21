@@ -202,19 +202,19 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: The chosen strategy is recorded with throughput and retry numbers.
   - Needs: T0b.7
 - [x] **T0b.9. Spike 2A: pg-boss with Prisma, atomic enqueue** (3h) **RISKY** **NEW**
-  - Build: Enqueue inside `prisma.$transaction` with `fromPrisma(tx)`. Test commit and rollback. Done in `spikes/spike-2-queue` (evidence and exact versions in its `RESULT.md`; the Spike 2 ADR comes with T0b.12).
+  - Build: Enqueue inside `prisma.$transaction` with `fromPrisma(tx)`. Test commit and rollback. Done in `spikes/spike-2-queue` (evidence and exact versions in its `RESULT.md`; the Spike 2 ADR is ADR 0018, T0b.12).
   - Done when: Rollback leaves neither the row nor the job. Commit leaves both.
   - Needs: S0
 - [x] **T0b.10. Spike 2B: crash, retry, dead letter, duplicates** (3h) **RISKY** **NEW**
-  - Build: SIGKILL mid-job, retries with backoff, dead-letter arrival and manual requeue, singleton keys for duplicate enqueue. Done in `spikes/spike-2-queue` (evidence in its `RESULT.md`, part 2B; the Spike 2 ADR comes with T0b.12).
+  - Build: SIGKILL mid-job, retries with backoff, dead-letter arrival and manual requeue, singleton keys for duplicate enqueue. Done in `spikes/spike-2-queue` (evidence in its `RESULT.md`, part 2B; the Spike 2 ADR is ADR 0018, T0b.12).
   - Done when: Scenarios 3 to 5 pass. No lost job, no duplicated effect.
   - Needs: T0b.9
 - [x] **T0b.11. Spike 2C: worker modes, pools, privileges** (3h) **RISKY** **NEW**
-  - Build: Confirm a transactional worker does not enlist Prisma writes, API in send-only mode, separate pools, a 200-request webhook burst, the privileged migration plan (who owns the schema, what each runtime role may do), job state names and the queue-stats source. Done in `spikes/spike-2-queue` (evidence in its `RESULT.md`, part 2C; the Spike 2 ADR comes with T0b.12).
+  - Build: Confirm a transactional worker does not enlist Prisma writes, API in send-only mode, separate pools, a 200-request webhook burst, the privileged migration plan (who owns the schema, what each runtime role may do), job state names and the queue-stats source. Done in `spikes/spike-2-queue` (evidence in its `RESULT.md`, part 2C; the Spike 2 ADR is ADR 0018, T0b.12).
   - Done when: Scenarios 6, 7 and 9 pass. State names and stats approach recorded for `/ops/jobs`.
   - Needs: T0b.10
-- [ ] **T0b.12. Spike 2D: outbox comparison and decision** (3h) **RISKY**
-  - Build: Minimal outbox with a `SKIP LOCKED` relay. Run scenarios 2 to 4. Compare lines of code and failure modes left to you.
+- [x] **T0b.12. Spike 2D: outbox comparison and decision** (3h) **RISKY**
+  - Build: Minimal outbox with a `SKIP LOCKED` relay. Run scenarios 2 to 4. Compare lines of code and failure modes left to you. Done in ADR 0018 (pg-boss with transactional enqueue chosen, the outbox plus pg-boss relay the built and tested fallback; Accepted after the author's run on the project stack), evidence in `spikes/spike-2-queue/RESULT.md`, part 2D.
   - Done when: ADR chooses pg-boss with transactional enqueue or the outbox, with measurements.
   - Needs: T0b.11
 - [ ] **T0b.13. Hosting decision note** (1h)
@@ -864,7 +864,7 @@ The riskiest or least familiar parts are early on purpose. Each row names the ta
 | --- | --- | --- | --- | --- |
 | Prisma 7 with the custom SQL (partial indexes, CHECKs, triggers, generated columns, composite keys) | T0.3, T0.4 | Verified in T0.4 (Prisma 7.10.1, PostgreSQL 17): the SQL applies as written and the 84 checks pass. Prisma models partial indexes (preview feature) but not CHECKs, triggers or policies, so `migrate diff` cannot guard those. Prisma also sees no grants and does not notice an edited applied migration, so the static migration tests stay in CI (`docs/prisma-drift.md`) | CI runs both the 84 checks and `migrate diff --exit-code` | Run the SQL migrations with a small runner, and use Prisma for queries only (or Kysely for the write path) |
 | Better Auth with Fastify, Prisma 7 and cookies across the proxy | T0b.2, T0b.3, T1.1 | Verified in T0b.2 and T0b.3 (Better Auth 1.7.30, `@fastify/rate-limit` 11.3.0): roles, base path, body handling and rate limiting work as ADR 0016 records. Still unverified: cookies across three processes (T0b.4) and the proxy (T0b.6) | Spike 3 scenarios 3 to 5 | Another auth library, or sessions built on audited primitives, keeping the single-origin design |
-| pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12 | Verified in T0b.9 and T0b.10 (pg-boss 12.40.1, Prisma 7.10.1): the Prisma adapter joins the transaction, commit and rollback behave as designed, a worker killed with SIGKILL has its job returned and completed once, retry with backoff and dead-lettering work, and a duplicate enqueue is refused only with a window or a queue policy. Still unverified: send-only mode, who creates the queues, pool sizes and privileges | Spike 2 scenario 7 (scenarios 1 to 5 done in T0b.9 and T0b.10) | Outbox table with a relay (already designed and compared in T0b.12) |
+| pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12 | Verified in T0b.9 and T0b.10 (pg-boss 12.40.1, Prisma 7.10.1): the Prisma adapter joins the transaction, commit and rollback behave as designed, a worker killed with SIGKILL has its job returned and completed once, retry with backoff and dead-lettering work, and a duplicate enqueue is refused only with a window or a queue policy. Still unverified: send-only mode, who creates the queues, pool sizes and privileges | Spike 2 scenario 7 (scenarios 1 to 5 done in T0b.9 and T0b.10) | Outbox table with a relay (built and tested in T0b.12, ADR 0018) |
 | Locking strategy under contention | T0b.7, T0b.8, T4b.2, T4b.5 | A double match is the failure the project exists to prevent | Spike 1, then the concurrency test on the real code | Decided in ADR 0017: ordered `FOR UPDATE` plus the unique index. Advisory locks are the measured fallback; serializable with retry and optimistic version were measured and rejected. The unique index is the safety net regardless |
 | Matching semantics | T4a.3, T4a.7 | Fees, refunds and batches create ambiguous cases | T4a.3 must read cleanly as data before engine code | Narrow the rules (for example no refunds inside batches) and push the rest to manual match |
 | Trail derivation speed | T2.1, T2.10 | Several joins per row | T2.3 benchmark at 100k records | Compute only visible columns, cache, or precompute per record |

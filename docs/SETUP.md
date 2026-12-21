@@ -523,7 +523,7 @@ enqueue: in one `prisma.$transaction` a business row (`spike_order`) and a pg-bo
 neither. T0b.10 is part 2B: a worker process killed with `SIGKILL`, retries with backoff, the dead-letter queue,
 manual requeue and duplicate enqueue. T0b.11 is part 2C: the transactional worker, the three pg-boss modes, the
 privileges each login needs, pool sizes with a 200-request burst, and the API and worker as two separate processes.
-T0b.12 adds the outbox comparison. It uses a throwaway database, `recon_spike2`, and never the dev database: `src/env.ts` refuses any URL whose
+T0b.12 is part 2D: an outbox built next to the pg-boss path, run through the same crash, retry and requeue scenarios, and compared with it (ADR 0018: pg-boss with transactional enqueue stays). It uses a throwaway database, `recon_spike2`, and never the dev database: `src/env.ts` refuses any URL whose
 database is not `recon_spike2`, because the tests drop the `pgboss` schema.
 
 ```bash
@@ -532,8 +532,9 @@ docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike2"   # on
 # In .env, uncomment SPIKE_2_DATABASE_URL and, for part 2C, the three role URLs (see .env.example), then:
 pnpm install                                   # also generates the spike's own Prisma client; commit the lockfile change
 pnpm --filter @parity/spike-2 typecheck
-pnpm exec vitest run spikes/spike-2-queue         # 126 unit tests; the database tests skip themselves
-pnpm --filter @parity/spike-2 test:db             # 45 database tests in two files (22 in 2A and 2B, 23 in 2C; about 90 s)
+pnpm exec vitest run spikes/spike-2-queue         # 161 unit tests; the database tests skip themselves
+pnpm --filter @parity/spike-2 test:db             # 71 database tests in three files (22 in 2A and 2B, 23 in 2C, 26 in 2D; about 3 minutes; 169 s on the author's machine)
+pnpm --filter @parity/spike-2 loc                 # the owned-code count behind ADR 0018
 ```
 
 - Parts 2A and 2B log in as the superuser, so they say nothing about the runtime roles' privileges. Part 2C does:
@@ -544,9 +545,9 @@ pnpm --filter @parity/spike-2 test:db             # 45 database tests in two fil
 - The three dev logins (`recon_owner_login`, `recon_api_login`, `recon_worker_login`) come from
   `infra/postgres/init/02-dev-login-roles.sh`, which runs only on an empty volume. They are cluster-wide, so they work
   in `recon_spike2` too.
-- Every run drops the `pgboss` schema and the `spike_order`, `spike_effect` and `spike_partial` tables and installs
+- Every run drops the `pgboss` schema and the `spike_order`, `spike_effect`, `spike_partial` and `spike_outbox` tables and installs
   pg-boss from scratch (schema version 48 with pg-boss 12.40.1).
-- Part 2B starts a child process with `node --import tsx` and kills it with `SIGKILL`, so `tsx` is a devDependency
+- Parts 2B and 2D start a child process with `node --import tsx` and kill it with `SIGKILL`, so `tsx` is a devDependency
   of `@parity/spike-2`. `SIGKILL` also works on Windows. The 2B tests wait for real expiry and backoff, and run the
   pg-boss supervisor every second instead of every 60 seconds.
 - A queue has to be created (`createQueue`) before the first `send`. `start()` does not create queues, and the API
@@ -561,7 +562,10 @@ pnpm --filter @parity/spike-2 test:db             # 45 database tests in two fil
 - Part 2C starts the API and the worker as child processes (stopped by a `stop` line on stdin, so it also works on
   Windows) and includes one 30-second transactional handler. The children get only their own role's URL, never the
   superuser's.
-- Evidence and exact versions: `spikes/spike-2-queue/RESULT.md`.
+- Part 2D prints `[2D]` lines (enqueue time, commit-to-effect latency, drain throughput, crash recovery). They have no pass or
+  fail threshold on time. The author's numbers (21 Dec 2026) are in `RESULT.md` and ADR 0018. Run them again after a pg-boss or
+  PostgreSQL upgrade. It adds no dependency and no environment variable.
+- Evidence and exact versions: `spikes/spike-2-queue/RESULT.md`. The decision is `docs/adr/0018-queue-and-transaction-boundary.md`.
 
 ## Layout
 

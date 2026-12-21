@@ -457,6 +457,7 @@ These are applied to ARCHITECTURE.md as an "Amendments from the UI contract" blo
 | Item | Settle in |
 | --- | --- |
 | Job state names and queue-stats source for `/ops/jobs*` | Settled in Spike 2 (T0b.11); see ARCHITECTURE.md section 3.7 |
+| Queue and transaction boundary: pg-boss with transactional enqueue, or an outbox table with a relay | Settled in Spike 2 (T0b.12): pg-boss with transactional enqueue, the outbox with a relay to `boss.send` is the tested fallback (ADR 0018). No endpoint or response shape changes |
 | Admin user management approach (Better Auth admin plugin or custom routes) and how `isActive` blocks sessions | Spike 3 |
 | Trail derivation performance on 100k records | Slice S2 |
 | Prisma 7 handling of identity columns added by migration 0013 | First migration |

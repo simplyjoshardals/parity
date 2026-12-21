@@ -35,19 +35,25 @@ export interface SpawnOptions {
   readonly databaseUrl: string;
   readonly queue: string;
   readonly crashAt: CrashPoint;
+  /** The child script, relative to `spikeRoot`. Defaults to the pg-boss worker (T0b.10). */
+  readonly script?: string;
 }
 
 export function spawnCrashWorker(options: SpawnOptions): CrashWorkerProcess {
-  const child = spawn(process.execPath, ["--import", "tsx", "src/crash-worker.ts"], {
-    cwd: options.spikeRoot,
-    env: {
-      ...process.env,
-      [SPIKE_DATABASE_VARIABLE]: options.databaseUrl,
-      [CRASH_QUEUE_VARIABLE]: options.queue,
-      [CRASH_AT_VARIABLE]: options.crashAt,
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", options.script ?? "src/crash-worker.ts"],
+    {
+      cwd: options.spikeRoot,
+      env: {
+        ...process.env,
+        [SPIKE_DATABASE_VARIABLE]: options.databaseUrl,
+        [CRASH_QUEUE_VARIABLE]: options.queue,
+        [CRASH_AT_VARIABLE]: options.crashAt,
+      },
+      stdio: ["ignore", "pipe", "inherit"],
     },
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  );
 
   const events: WorkerEvent[] = [];
   const listeners = new Set<() => void>();
