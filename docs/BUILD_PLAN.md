@@ -221,7 +221,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Desk check, no deployment. Render's own docs already rule out its free tier (no free background workers, free web services sleep after 15 minutes, free Postgres expires after 30 days). Read the official pages for any other candidate (for example Fly.io, Railway) and the live price of a small always-on VPS in its console, then write the decision: Compose plus a recording as the primary deliverable, and whether to pay for a small VPS for a live demo.
   - Done when: A one-page note with each claim linked to the host's own page and the date read. Live demo decision recorded.
   - Needs: T0.15
-- [ ] **T0b.14. Fold results back into the docs** (2h)
+- [x] **T0b.14. Fold results back into the docs** (2h)
   - Build: Update ARCHITECTURE.md decisions, pin every version, resolve the open items in sections 10 of ARCHITECTURE.md and the contract.
   - Done when: Open items closed or re-assigned. No decision in the docs contradicts a spike result.
   - Needs: T0b.1 to T0b.13
@@ -288,7 +288,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 **Slice estimate.** 25 hours across 10 tasks.
 
 - [ ] **T1.1. Better Auth production wiring** (3h) **NEW**
-  - Build: Config, Prisma adapter, trusted origin and base URL, cookie flags, per the spike.
+  - Build: Config, Prisma adapter, trusted origin and base URL, cookie flags, per the spike. From Spike 3 (ADR 0016): copy `fetch-bridge.ts` and `auth-plugin.ts` from the spike, do not import them; `secureCookies: true`, read the cookie through `sessionCookieName`, set `TRUST_PROXY` by address, set `disableSignUp`; keep `session.cookieCache` off; decide whether `get-session` stays reachable.
   - Done when: Sign in and out work. Cookie is `HttpOnly`, `Secure` behind TLS, `SameSite=Lax`. No token in browser storage.
   - Needs: T0b.2, T0b.3
 - [ ] **T1.2. Remove the dev bypass and add the authorization policy** (3h)
@@ -296,11 +296,11 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: A test fails if the bypass exists. Policy unit tests cover the role matrix in DATA_MODEL.md section 5.1.
   - Needs: T1.1
 - [ ] **T1.3. `GET /me` and deactivation** (2h)
-  - Build: Return id, name, email, role and `permissions`. Refuse users with `isActive = false`.
+  - Build: Return id, name, email, role and `permissions`. Refuse users with `isActive = false`. Map Fastify's own body errors on the auth routes to the contract's codes (ADR 0016, 3C).
   - Done when: A cookie from a user deactivated afterwards fails on the next request.
   - Needs: T1.2
 - [ ] **T1.4. Rate limit and auth tests** (2.5h)
-  - Build: Login rate limit and `inject()` tests for API-level checks 1 to 4 (DATA_MODEL.md 9.2).
+  - Build: Login rate limit and `inject()` tests for API-level checks 1 to 4 (DATA_MODEL.md 9.2). Sets the real limit figures, and runs sign-in through a real server as well as `inject()`.
   - Done when: 401, 403, deactivated and rate-limited paths tested.
   - Needs: T1.3
 - [ ] **T1.5. Sign-in page** (3h)
@@ -320,7 +320,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Script is repeatable and uses no real emails.
   - Needs: T1.1
 - [ ] **T1.9. CSP and the proxy or middleware file** (2h) **NEW**
-  - Build: Decide the nonce strategy, confirm the Next 16 file convention, redirect unauthenticated users for UX only.
+  - Build: Decide the nonce strategy, confirm the Next 16 file convention, redirect unauthenticated users for UX only. Behind TLS the session cookie is `__Secure-better-auth.session_token`.
   - Done when: Decision recorded. Headers present. The API still enforces.
   - Needs: T1.6
 - [ ] **T1.10. Accessibility harness** (2.5h)
@@ -398,7 +398,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Nothing stored. Wrong type returns 415 and oversize 413.
   - Needs: T3.2
 - [ ] **T3.4. Adapter interface and Paystack normalizer** (3h)
-  - Build: Provider adapter contract and the Paystack mapping (minor-unit parsing, natural key).
+  - Build: Provider adapter contract and the Paystack mapping (minor-unit parsing, natural key). Spike 3: Paystack `data.amount` is kobo; Flutterwave v4 `data.amount` is naira.
   - Done when: Fixture tests. Units verified in the sandbox.
   - Needs: T3.2
 - [ ] **T3.5. Bank statement normalizer** (2.5h)
@@ -406,7 +406,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Two identical lines on one day both import.
   - Needs: T3.2
 - [ ] **T3.6. `POST /imports`** (3h) **RISKY**
-  - Build: Store the file, create the batch, enqueue in the same transaction, content-hash duplicate detection.
+  - Build: Store the file, create the batch, enqueue in the same transaction, content-hash duplicate detection. Includes the production pg-boss migration, which no earlier task covers: owner-run install with `createSchema: false`, queue creation and runtime grants (ARCHITECTURE.md 3.6 and 3.7), plus `expireInSeconds`, the supervisor interval and pool sizes. Split it if it passes 1.5 times the estimate.
   - Done when: `DUPLICATE_FILE` carries the earlier import's reference. Rollback leaves no job.
   - Needs: T3.3, S0b
 - [ ] **T3.7. Import worker job in chunks** (3h) **RISKY**
@@ -623,11 +623,11 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 **Slice estimate.** 24 hours across 9 tasks.
 
 - [ ] **T8.1. Production webhook plugin** (3h) **NEW**
-  - Build: Provider registry, body limit, 200 semantics, scoped raw-body parser from the spike.
+  - Build: Provider registry, body limit, 200 semantics, scoped raw-body parser from the spike. Start from `paystack-signature.ts` and `webhook-plugin.ts` (Flutterwave: `flutterwave-signature.ts`, v4 first) in `spikes/spike-3-fastify/src/`, copied into `apps/api`, not imported, and test against the real fixtures.
   - Done when: Unknown provider 404, bad signature 401, oversize 413.
   - Needs: S0b
 - [ ] **T8.2. Paystack verification and dedupe key** (2.5h) **NEW**
-  - Build: Production `Paystack-Signature` verification (multi-secret list from `PAYSTACK_WEBHOOK_SIGNING_SECRETS`, 300-second window, any matching `v1` accepted) with the legacy `X-Paystack-Signature` as a fallback, and dedupe key extraction, proven with the real fixtures.
+  - Build: Production `Paystack-Signature` verification (multi-secret list from `PAYSTACK_WEBHOOK_SIGNING_SECRETS`, 300-second window, any matching `v1` accepted) with the legacy `X-Paystack-Signature` as a fallback, and dedupe key extraction, proven with the real fixtures. Paystack's key is SHA-256 of the raw body until a failure retry is seen. Choose the Flutterwave key after capturing a second v4 event, and record how `svix-id` and `svix-timestamp` behave.
   - Done when: The real fixture verifies, one changed byte fails, a stale timestamp fails, a rotation fixture with two signatures passes if either secret matches, and a resent event is absorbed by the dedupe key even though its signature differs.
   - Needs: T8.1
 - [ ] **T8.3. Ingest in one transaction** (2.5h)
@@ -668,7 +668,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 **Slice estimate.** 16.5 hours across 6 tasks.
 
 - [ ] **T9.1. Settlement normalizer** (3h)
-  - Build: Shared with file import; Paystack settlement fields and units verified.
+  - Build: Shared with file import; Paystack settlement fields and units verified. Confirm the settlement endpoints' amount units and the v4 field names.
   - Done when: Same input from file and API gives identical records.
   - Needs: S8
 - [ ] **T9.2. Mock provider API** (3h)
@@ -676,7 +676,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Sync can run entirely against it.
   - Needs: T9.1
 - [ ] **T9.3. Scheduled pull and sync state** (3h) **NEW**
-  - Build: pg-boss schedule per provider updating `provider_sync_state`.
+  - Build: pg-boss schedule per provider updating `provider_sync_state`. Spike 2 never exercised scheduling and every worker mode has it off: test it and choose the process that runs it.
   - Done when: Last attempt, success and error recorded.
   - Needs: T9.2
 - [ ] **T9.4. Idempotency and equivalence test** (2.5h)
@@ -844,7 +844,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Done when: Cannot run when `DEMO_MODE` is off. No password in the bundle.
   - Needs: T13.9
 - [ ] **T13.14. Containers for web, API and worker** (3h) **NEW**
-  - Build: A Dockerfile each for web, api and worker, their Compose services, and a one-off migration service that uses the owner login. Running the apps on the host with `pnpm` keeps working. TLS and the domain stay in T13.13. See ADR 0019.
+  - Build: A Dockerfile each for web, api and worker, their Compose services, and a one-off migration service that uses the owner login. Running the apps on the host with `pnpm` keeps working. TLS and the domain stay in T13.13. See ADR 0019. Also owns three deferred items: a dependency audit in CI, the generated OpenAPI document with its drift check, and a Node 26 CI job.
   - Done when: On a clean clone with `.env` filled in, `docker compose up` serves the page and the API on one URL and the worker heartbeat row updates.
   - Needs: T0.13, T0.15
 - [ ] **T13.11. README, screenshots and demo recording** (3h)
@@ -867,16 +867,16 @@ The riskiest or least familiar parts are early on purpose. Each row names the ta
 | Risk | Tasks | Why it is risky | Earliest check | Fallback if it fails |
 | --- | --- | --- | --- | --- |
 | Prisma 7 with the custom SQL (partial indexes, CHECKs, triggers, generated columns, composite keys) | T0.3, T0.4 | Verified in T0.4 (Prisma 7.10.1, PostgreSQL 17): the SQL applies as written and the 84 checks pass. Prisma models partial indexes (preview feature) but not CHECKs, triggers or policies, so `migrate diff` cannot guard those. Prisma also sees no grants and does not notice an edited applied migration, so the static migration tests stay in CI (`docs/prisma-drift.md`) | CI runs both the 84 checks and `migrate diff --exit-code` | Run the SQL migrations with a small runner, and use Prisma for queries only (or Kysely for the write path) |
-| Better Auth with Fastify, Prisma 7 and cookies across the proxy | T0b.2, T0b.3, T1.1 | Verified in T0b.2 and T0b.3 (Better Auth 1.7.30, `@fastify/rate-limit` 11.3.0): roles, base path, body handling and rate limiting work as ADR 0016 records. Still unverified: cookies across three processes (T0b.4) and the proxy (T0b.6) | Spike 3 scenarios 3 to 5 | Another auth library, or sessions built on audited primitives, keeping the single-origin design |
-| pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12 | Verified in T0b.9 and T0b.10 (pg-boss 12.40.1, Prisma 7.10.1): the Prisma adapter joins the transaction, commit and rollback behave as designed, a worker killed with SIGKILL has its job returned and completed once, retry with backoff and dead-lettering work, and a duplicate enqueue is refused only with a window or a queue policy. Still unverified: send-only mode, who creates the queues, pool sizes and privileges | Spike 2 scenario 7 (scenarios 1 to 5 done in T0b.9 and T0b.10) | Outbox table with a relay (built and tested in T0b.12, ADR 0018) |
+| Better Auth with Fastify, Prisma 7 and cookies across the proxy | T0b.2, T0b.3, T1.1 | Verified in Spike 3 (Better Auth 1.7.30, `@fastify/rate-limit` 11.3.0): roles, base path, body handling, rate limiting, one origin and `Secure` cookies (ADR 0016). Still unverified: the client address behind the hosted proxy (T13.13) | T1.1 on the real code | Another auth library, or sessions built on audited primitives, keeping the single-origin design |
+| pg-boss transactional enqueue and send-only mode | T0b.9 to T0b.12, T3.6 | Decided in ADR 0018: pg-boss 12.40.1 passed enqueue, crash, retry, dead letter, send-only mode, pools and privileges. Still open: the production install migration (T3.6) and scheduling (T9.3) | T3.6 | Outbox table with a relay (built and tested in T0b.12, ADR 0018) |
 | Locking strategy under contention | T0b.7, T0b.8, T4b.2, T4b.5 | A double match is the failure the project exists to prevent | Spike 1, then the concurrency test on the real code | Decided in ADR 0017: ordered `FOR UPDATE` plus the unique index. Advisory locks are the measured fallback; serializable with retry and optimistic version were measured and rejected. The unique index is the safety net regardless |
 | Matching semantics | T4a.3, T4a.7 | Fees, refunds and batches create ambiguous cases | T4a.3 must read cleanly as data before engine code | Narrow the rules (for example no refunds inside batches) and push the rest to manual match |
 | Trail derivation speed | T2.1, T2.10 | Several joins per row | T2.3 benchmark at 100k records | Compute only visible columns, cache, or precompute per record |
 | Import at scale and in chunks | T3.6, T3.7, T3.12 | Queue behaviour, memory, and the dev proxy's upload limits are unverified | T3.12 at 50,000 rows | Smaller chunks, stream to disk, or use Caddy in dev |
 | Manual match and reverse races | T6.1, T6.11 | The user-visible concurrency story | Two-session Playwright test | Surface the conflict clearly and keep the sheet open (already designed) |
 | Webhook projection ordering | T8.4 | Order tolerance is easy to get subtly wrong | T8.7 property test | Keep the event log and recompute the projection on demand |
-| Provider specifics and test accounts | T0b.6, T3.4 | Real payload fields, units and signature details differ from the docs. Opening test accounts may take time | Open the Paystack and Flutterwave test accounts in week 1 | Fixtures from the official documentation samples, with the gaps recorded |
-| Hosting a live demo | T0b.13, T13.13 | Verified from Render's own docs: its free tier has no background workers, free web services sleep after 15 minutes without traffic, and free Postgres expires after 30 days. Other hosts are unchecked and one VPS provider's prices vary by source | T0b.13 desk check, then the 48-hour rehearsal in T13.13 | Compose plus a recorded demo, or a small paid always-on VPS (price to confirm in its console) |
+| Provider specifics and test accounts | T0b.6, T3.4, T8.2 | Signatures and charge units verified on real captures (T0b.6). Still unknown: a retry after a failure, and the Flutterwave dedupe key | T8.2 | Fixtures from the official documentation samples, with the gaps recorded |
+| Hosting a live demo | T0b.13, T13.13 | Decided in ADR 0019: Compose plus a recording; a paid VPS only when a live demo is wanted. 2 GiB of memory is an estimate | The 48-hour rehearsal in T13.13 | Compose plus a recorded demo |
 
 ## 7. Demo milestones
 
@@ -937,6 +937,4 @@ Total saved: about 41.5 hours of base estimate.
 | Question | Why it matters |
 | --- | --- |
 | How many hours per week can you give this? | Turns hours into dated weeks, and decides whether the cut list is needed |
-| Will you open free Paystack and Flutterwave test accounts in week 1? | T0b.6 and T3.4 depend on real signed samples, and account setup can take time |
-| Are you willing to pay a few dollars a month for a small VPS if you want a live demo? | Free PaaS tiers I could verify cannot run this design. If not, Compose plus a recording is the deliverable and T13.13 is skipped |
 | Is the slice order acceptable? | The main change from UI_SLICES.md is pulling the matching core (S4a) ahead of the screens |

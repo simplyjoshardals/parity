@@ -116,7 +116,7 @@ Roles: V = Viewer, A = Analyst, D = Admin (each includes the roles to its right 
 
 | Method and path | Roles | Purpose |
 | --- | --- | --- |
-| `POST /api/auth/*` | public | Better Auth sign-in, sign-out, password change (owned by the library) |
+| `POST /api/auth/*` | public | Better Auth sign-in, sign-out, password change (owned by the library). The library also serves `GET /api/auth/get-session`, and it and the sign-in response carry the raw session token in the body; T1.1 decides whether that stays reachable |
 | `GET /api/v1/me` | Any | `{ id, name, email, role, permissions: string[] }`. `permissions` is a convenience for hiding buttons |
 | `GET /api/v1/ops/health` | Any | Strip data: `{ api, worker: { state, lastSeenAt }, sync: [{ accountId, name, state, lastSuccessAt, lastError }], jobs: { failed, dead, oldestWaitingSeconds } }`. Worker is `down` when no heartbeat in 30s. Polled every 15 to 30s |
 | `POST /api/v1/demo/session` | public, only when `DEMO_MODE=true` | Creates a session for the read-only demo Viewer without exposing credentials |
@@ -237,7 +237,7 @@ Job state names and the queue-statistics source were confirmed in Spike 2 (T0b.1
 
 | Method and path | Roles | Notes |
 | --- | --- | --- |
-| `GET/POST/PATCH /api/v1/admin/users` | D | Create, change role, deactivate (sets `isActive = false` and revokes sessions). Error: `LAST_ADMIN`. Implementation (Better Auth admin plugin or custom routes) to be settled in Spike 3 |
+| `GET/POST/PATCH /api/v1/admin/users` | D | Create, change role, deactivate (sets `isActive = false` and revokes sessions). Error: `LAST_ADMIN`. Custom routes, not the Better Auth admin plugin (ADR 0016, 3C). A deactivated user is refused at sign-in and on every request |
 | `GET/POST/PATCH /api/v1/admin/accounts` | D | Source accounts |
 | `GET /api/v1/admin/rulesets`, `POST /api/v1/admin/rulesets/{id}/activate` | D | Read versions and activate one. Editing rules is post-MVP |
 
@@ -458,9 +458,9 @@ These are applied to ARCHITECTURE.md as an "Amendments from the UI contract" blo
 | --- | --- |
 | Job state names and queue-stats source for `/ops/jobs*` | Settled in Spike 2 (T0b.11); see ARCHITECTURE.md section 3.7 |
 | Queue and transaction boundary: pg-boss with transactional enqueue, or an outbox table with a relay | Settled in Spike 2 (T0b.12): pg-boss with transactional enqueue, the outbox with a relay to `boss.send` is the tested fallback (ADR 0018). No endpoint or response shape changes |
-| Admin user management approach (Better Auth admin plugin or custom routes) and how `isActive` blocks sessions | Spike 3 |
-| Trail derivation performance on 100k records | Slice S2 |
-| Prisma 7 handling of identity columns added by migration 0013 | First migration |
-| Date-window and settlement-window values in the ruleset JSON | Matching slice |
-| Upload size limit | Imports slice |
-| Whether the 30-day demo dataset is generated inside the simulator or by a separate script | Simulator slice |
+| Admin user management approach (Better Auth admin plugin or custom routes) and how `isActive` blocks sessions | Settled in Spike 3 (T0b.3): custom routes; a sign-in hook, a per-request check and session deletion (ARCHITECTURE.md section 3.4) |
+| Trail derivation performance on 100k records | T2.3 |
+| Prisma 7 handling of identity columns added by migration 0013 | Settled in T0.4: `db pull` models them as `autoincrement()` |
+| Date-window and settlement-window values in the ruleset JSON | T4a.4 |
+| Upload size limit | Default 25 MiB (ADR 0016, 3E); confirmed against real files in T3.12 |
+| Whether the 30-day demo dataset is generated inside the simulator or by a separate script | T13.9 |

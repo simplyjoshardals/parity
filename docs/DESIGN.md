@@ -340,7 +340,7 @@ A status mark is an icon (Phosphor, fill weight) plus a text label, in a 2px-rad
 | Match | active, reversed (plus "difference" as a separate danger mark when the difference is not zero) |
 | Import | queued, processing, completed, completed with errors, failed, voided |
 | Event | received, processed, awaiting dependency, failed, ignored |
-| Job | per pg-boss state names (confirm in Spike 2) |
+| Job | created, retry, active, completed, cancelled, failed (pg-boss). Dead letter is a queue, not a state |
 
 ### 4.8 Record kinds
 

@@ -16,7 +16,7 @@ ADR 0004 expected T0.5 to need a variant of `pnpm db:suite` that talks to a CI P
    `infra/postgres/init` (roles, login roles) or `db-kit`. `run-suite.ts` also runs every `psql`
    command through `docker compose exec db`. A real service container would have meant redoing the
    init steps from the runner and keeping a second code path in `run-suite.ts`. With Compose, CI
-   uses the same image (`postgres:17`), init scripts and roles as a developer machine, and
+   uses the same image (`postgres:17.12` since T0b.14), init scripts and roles as a developer machine, and
    `pnpm db:suite` runs unchanged. `.env` is copied from `.env.example`: the placeholder passwords
    are enough for a database that lives for one job. This replaces the variant ADR 0004 expected.
 2. **Two jobs, in parallel.** `static` (lint, type-check, unit tests) needs no Docker and reports
@@ -57,7 +57,7 @@ ADR 0004 expected T0.5 to need a variant of `pnpm db:suite` that talks to a CI P
 - `pnpm-lock.yaml` must be committed, because CI installs with `--frozen-lockfile`.
 - Every install downloads Prisma's schema engine (`prisma generate` runs in `postinstall`). If that
   download is unavailable, both jobs fail at install.
-- Docker Hub could rate-limit the `postgres:17` pull. A re-run is the fix.
+- Docker Hub could rate-limit the `postgres:17.12` pull. A re-run is the fix.
 - A push to a branch with an open pull request starts two runs (the `push` and `pull_request`
   events have different refs, so the cancel rule does not join them). On a private repository
   that doubles the minutes used.

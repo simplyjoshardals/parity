@@ -1047,7 +1047,7 @@ Other indexes exist for assignee queues, per-run matches, parked refunds (`provi
 
 | File | Run by | Contents |
 | --- | --- | --- |
-| 0001_roles_and_extensions | superuser or infrastructure, once | roles, `pgcrypto`, schema privileges |
+| 0001_roles_and_extensions | superuser or infrastructure, once | roles, `pgcrypto`, schema privileges. Its SQL comment says pg-boss requires `pgcrypto`; that is wrong (T0b.11). The comment stays because this block, `db-kit` 0001 and the Compose init script must be identical |
 | 0002_enums | owner | enumerated types |
 | (Prisma/Better Auth) | owner | `user`, `session`, `account`, `verification` plus `role`, `isActive`. The Prisma migrations hold the kit's test stub as `20261204000025_auth_placeholder` (ADR 0004), and Spike 3C's follow-up `20261204000140_auth_real_tables` (project-authored, applied after 0013) alters it into Better Auth's generated shape: the missing `session`, `account` and `verification` columns and three indexes, in `timestamptz`, with `DEFAULT now()` on `createdAt` and `updatedAt` and no `ON DELETE CASCADE` (ADR 0016, part 3C). The kit's own files are unchanged |
 | 0003_auth_constraints | owner | role CHECK on `user` |
@@ -1377,11 +1377,11 @@ This system is single-tenant and every analyst legitimately sees every exception
 | Item | Why it matters | Where to settle it |
 | --- | --- | --- |
 | ~~Better Auth's generated table and column names~~ (assumed `user`, `session`, `account`, `verification`, camelCase columns, plus `role` and `isActive`) | Migrations 0003 and 0012 and the seed reference them | Settled in Spike 3C (T0b.3): names match, `role` and `isActive` are additional fields, and the stub lacked columns that `20261204000140_auth_real_tables` adds. Migration 0003's CHECK and the 0012 grants hold on the real tables (RESULT.md, 3C) |
-| Prisma 7 support for partial unique indexes, CHECK constraints, generated columns and composite foreign keys | Decides which parts must stay custom SQL | First migration, with `prisma migrate diff` in CI |
-| Runtime privileges pg-boss needs for the API (send-only) and worker | The grants in 0012 cover only our tables, not the `pgboss` schema | Spike 2, scenario 7 |
+| Prisma 7 support for partial unique indexes, CHECK constraints, generated columns and composite foreign keys | Decides which parts must stay custom SQL | Settled in T0.4 (ADR 0004, `docs/prisma-drift.md`) |
+| Runtime privileges pg-boss needs for the API (send-only) and worker | The grants in 0012 cover only our tables, not the `pgboss` schema | Settled in Spike 2 (T0b.11): data privileges only (ARCHITECTURE.md section 3.6). The production migration is T3.6 |
 | Re-run the whole suite on the pinned PostgreSQL (17 or newer) | Tested here on 16.15; **done in T0.4: 84 of 84 on PostgreSQL 17** | Closed |
-| Throughput cost of the audit guard and of row locks on immutable records | Added work per match | Spike 1 (now includes advisory locks) and the matching benchmark |
-| Retention periods for raw webhook bodies, uploaded files, import rows, idempotency keys | The lifecycle section gives example periods, not decisions | Before the live demo |
+| Throughput cost of the audit guard and of row locks on immutable records | Added work per match | Row locks measured in Spike 1 (ADR 0017); the audit guard was not in the spike and is measured in T4b.5 |
+| Retention periods for raw webhook bodies, uploaded files, import rows, idempotency keys | The lifecycle section gives example periods, not decisions | T13.13 (before a live demo) |
 | Tamper evidence beyond append-only (hash chain or external log shipping) | The owner and superusers can still alter audit history | Post-MVP |
 | `uuid` v4 versus time-ordered ids | Index locality, only at larger scale | Post-MVP |
 

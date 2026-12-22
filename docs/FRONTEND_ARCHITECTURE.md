@@ -259,7 +259,7 @@ Single origin (ARCHITECTURE.md 3.4): a reverse proxy in Compose and production, 
 | End to end | Playwright | One core flow: sign in, open an exception, comment, manual match, unreconcile, see the conflict banner when two sessions collide. Plus the import flow |
 | Accessibility | `@axe-core/playwright` | Every screen's main states, in light and dark, at 360 and 1280 |
 | Visual review | Manual screenshot loop (Prompt 7) | Mobile and desktop, light and dark, each slice |
-| Contract drift | Zod response validation in dev and test, plus a CI check that regenerated OpenAPI matches the committed copy | Frontend and API disagree |
+| Contract drift | Zod response validation in dev and test, plus a CI check that regenerated OpenAPI matches the committed copy (built in T13.14) | Frontend and API disagree |
 
 ### 11.1 Mock mode and state pages
 

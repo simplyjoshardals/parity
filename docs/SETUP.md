@@ -452,7 +452,9 @@ cannot be scrubbed, because scrubbing breaks the signature, and it is committed.
 
 A harness that starts N worker processes against one Postgres, each repeatedly trying to match random,
 overlapping sets of 1 to 4 records, and then audits the database. T0b.7 holds the harness and strategy 1
-(`SELECT ... FOR UPDATE` in id order, re-check, insert). T0b.8 adds the other strategies and the decision.
+(`SELECT ... FOR UPDATE` in id order, re-check, insert). T0b.8 adds the other strategies and the decision (ADR 0017: strategy 1).
+The five strategies for `--strategy` are `for-update-ordered`, `optimistic-version`, `serializable-retry`, `index-only` and
+`advisory-lock`. Add `--markdown` to print the tables used in `spikes/spike-1-concurrency/RESULT.md`.
 It uses a throwaway database, `recon_spike1`, and never the dev database: `src/env.ts` refuses any URL whose
 database is not `recon_spike1`.
 
@@ -461,9 +463,10 @@ docker compose up -d --wait db
 docker compose exec db psql -U postgres -c "CREATE DATABASE recon_spike1"   # once
 # In .env, uncomment SPIKE_1_DATABASE_URL (see .env.example), then:
 pnpm install                                   # also generates the spike's own Prisma client; commit the lockfile change
+pnpm --filter @parity/spike-1 generate          # only after a Prisma schema change if you skip pnpm install
 pnpm --filter @parity/spike-1 typecheck
-pnpm exec vitest run spikes/spike-1-concurrency   # unit tests, no database, no Docker: the database tests skip themselves
-pnpm --filter @parity/spike-1 test:db             # 19 database tests in one file
+pnpm exec vitest run spikes/spike-1-concurrency   # 124 unit tests, no database, no Docker: the database tests skip themselves
+pnpm --filter @parity/spike-1 test:db             # 62 database tests
 pnpm --filter @parity/spike-1 spike:run           # the acceptance run: 2, 4, 8 and 16 workers, 10,000 attempts each
 ```
 
@@ -507,7 +510,7 @@ pnpm --filter @parity/spike-1 spike:run           # the acceptance run: 2, 4, 8 
   export `SPIKE_1_DATABASE_URL` in your shell before running it. The database tests are not part of CI.
 - `pnpm test:db` (the `packages/db` one) runs every `.db.test.ts` file in the repo with `.env` loaded. With
   `SPIKE_1_DATABASE_URL` set it also runs this spike's database tests, which only touch `recon_spike1`.
-- Prisma 7.10.1 findings so far, for `RESULT.md` in T0b.8: `SELECT pg_sleep(...)` fails through `$queryRaw`
+- Prisma 7.10.1 findings (the full list is in `RESULT.md`): `SELECT pg_sleep(...)` fails through `$queryRaw`
   (Prisma cannot read a column of type `void`, so select a constant `FROM pg_sleep(...)`), and a raw
   `FOR UPDATE` works inside an interactive transaction. Postgres errors keep their code in
   `meta.driverAdapterError.cause.originalCode`: a deadlock is Prisma code `P2010` with `40P01`, and the unique

@@ -1,6 +1,6 @@
 # ADR 0016: Spike 3, Fastify API, raw-body webhooks and cross-process auth
 
-Status: In progress. Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Part 3D accepted, 13 Dec 2026 (task T0b.4). Part 3E accepted, 15 Dec 2026 (task T0b.5). Part 3F accepted, 16 Dec 2026 (task T0b.6).
+Status: **Accepted** (all six parts; open items folded into the docs in T0b.14, 22 Dec 2026). Part 3A accepted, 11 Dec 2026 (task T0b.1). Part 3B accepted, 12 Dec 2026 (task T0b.2). Part 3C accepted, 12 Dec 2026 (task T0b.3). Part 3D accepted, 13 Dec 2026 (task T0b.4). Part 3E accepted, 15 Dec 2026 (task T0b.5). Part 3F accepted, 16 Dec 2026 (task T0b.6).
 
 Evidence and test mapping: `spikes/spike-3-fastify/RESULT.md`.
 

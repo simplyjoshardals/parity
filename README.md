@@ -10,7 +10,7 @@ Run these from the folder that contains `db-kit/` (unzip the download first).
 
 ```bash
 # 1. start a throwaway PostgreSQL 17
-docker run -d --name recon-pg -e POSTGRES_PASSWORD=postgres postgres:17
+docker run -d --name recon-pg -e POSTGRES_PASSWORD=postgres postgres:17.12
 
 # 2. wait a few seconds, then copy the kit in
 docker cp db-kit recon-pg:/db-kit
