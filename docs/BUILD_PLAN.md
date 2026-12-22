@@ -36,8 +36,8 @@ Status: Draft v1 (Prompt 5). Inputs: REQUIREMENTS.md, ARCHITECTURE.md v2.1, DATA
 | S10 | Simulator panel | 8 | 23.5 | 3 | medium | D4 |
 | S11 | Audit screen and Ops | 6 | 15 | 3 | medium |  |
 | S12 | Admin (users, accounts, rules) | 5 | 13.5 | 3 | low |  |
-| S13 | Polish and demo readiness | 13 | 33 | 3 | low | D5 |
-| **Total** | | **155** | **412.5** | **127** | | |
+| S13 | Polish and demo readiness | 14 | 36 | 6 | low | D5 |
+| **Total** | | **156** | **415.5** | **130** | | |
 
 ## 3. Order and dependencies
 
@@ -217,7 +217,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Minimal outbox with a `SKIP LOCKED` relay. Run scenarios 2 to 4. Compare lines of code and failure modes left to you. Done in ADR 0018 (pg-boss with transactional enqueue chosen, the outbox plus pg-boss relay the built and tested fallback; Accepted after the author's run on the project stack), evidence in `spikes/spike-2-queue/RESULT.md`, part 2D.
   - Done when: ADR chooses pg-boss with transactional enqueue or the outbox, with measurements.
   - Needs: T0b.11
-- [ ] **T0b.13. Hosting decision note** (1h)
+- [x] **T0b.13. Hosting decision note** (1h)
   - Build: Desk check, no deployment. Render's own docs already rule out its free tier (no free background workers, free web services sleep after 15 minutes, free Postgres expires after 30 days). Read the official pages for any other candidate (for example Fly.io, Railway) and the live price of a small always-on VPS in its console, then write the decision: Compose plus a recording as the primary deliverable, and whether to pay for a small VPS for a live demo.
   - Done when: A one-page note with each claim linked to the host's own page and the date read. Live demo decision recorded.
   - Needs: T0.15
@@ -801,7 +801,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 
 **Demo.** D5: the polished, recordable demo.  
 **Depends on.** S6, S7, S10  
-**Slice estimate.** 33 hours across 13 tasks.
+**Slice estimate.** 36 hours across 14 tasks.
 
 - [ ] **T13.1. Login vignette** (3h)
   - Build: CSS and SVG animation following a ₦10,000 payment until it lands ₦150 short.
@@ -843,10 +843,14 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
   - Build: Reset script guarded by `DEMO_MODE`, `POST /demo/session`.
   - Done when: Cannot run when `DEMO_MODE` is off. No password in the bundle.
   - Needs: T13.9
+- [ ] **T13.14. Containers for web, API and worker** (3h) **NEW**
+  - Build: A Dockerfile each for web, api and worker, their Compose services, and a one-off migration service that uses the owner login. Running the apps on the host with `pnpm` keeps working. TLS and the domain stay in T13.13. See ADR 0019.
+  - Done when: On a clean clone with `.env` filled in, `docker compose up` serves the page and the API on one URL and the worker heartbeat row updates.
+  - Needs: T0.13, T0.15
 - [ ] **T13.11. README, screenshots and demo recording** (3h)
   - Build: README, screenshots in both themes, a 60-second recording.
   - Done when: A stranger can run it from the README.
-  - Needs: T13.10
+  - Needs: T13.10, T13.14
 - [ ] **T13.12. Sleekness sign-off** (1.5h)
   - Build: Walk DESIGN.md section 12 on every screen.
   - Done when: Checklist passes.
@@ -854,7 +858,7 @@ Legend: **RISKY** = a decision may change; **NEW** = new to you; hours are for o
 - [ ] **T13.13. Deployment rehearsal (only if a live demo is wanted)** (3h) **NEW**
   - Build: Deploy the Compose stack to the chosen host and leave it running for 48 hours with the worker heartbeat watched. Apply the hosting decision note.
   - Done when: Stack survives 48 hours with no manual intervention, and the demo Viewer signs in from a phone. Skip this task if the decision was Compose plus a recording.
-  - Needs: T13.10, T0b.13
+  - Needs: T13.10, T13.14, T0b.13
 
 ## 6. Risk register
 
@@ -889,17 +893,17 @@ The riskiest or least familiar parts are early on purpose. Each row names the ta
 
 ## 8. Time estimate
 
-- **Tasks:** 155, each 1 to 3 hours.
-- **Base estimate: 412.5 hours.**
-- **Realistic estimate: 463.3 hours.** Base, plus 40 percent on the 127 hours flagged RISKY or NEW, because those are the tasks that run over.
-- **Pessimistic estimate: 618.8 hours.** Everything runs 50 percent over, which is common on a first project of this kind.
+- **Tasks:** 156, each 1 to 3 hours.
+- **Base estimate: 415.5 hours.**
+- **Realistic estimate: 467.5 hours.** Base, plus 40 percent on the 130 hours flagged RISKY or NEW, because those are the tasks that run over.
+- **Pessimistic estimate: 623.3 hours.** Everything runs 50 percent over, which is common on a first project of this kind.
 
 | Hours per week | Base | Realistic | Pessimistic |
 | --- | --- | --- | --- |
-| 10 | 41 weeks | 46 weeks | 62 weeks |
-| 15 | 28 weeks | 31 weeks | 41 weeks |
+| 10 | 42 weeks | 47 weeks | 62 weeks |
+| 15 | 28 weeks | 31 weeks | 42 weeks |
 | 20 | 21 weeks | 23 weeks | 31 weeks |
-| 30 | 14 weeks | 15 weeks | 21 weeks |
+| 30 | 14 weeks | 16 weeks | 21 weeks |
 
 These are my estimates, not measurements. Treat the first two slices as calibration: if S0 and S0b take far more than 77 hours together, rescale everything after them by the same ratio before committing to a date.
 

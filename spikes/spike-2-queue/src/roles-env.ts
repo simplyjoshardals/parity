@@ -61,7 +61,7 @@ function parseOne(
       : { ok: false, error: { kind: "database_url", role, error: database.error } };
   }
   // parseSpikeDatabaseUrl already proved this parses.
-  let login: string; 
+  let login: string;
   try {
     login = decodeURIComponent(new URL(database.url).username);
   } catch {
