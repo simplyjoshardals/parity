@@ -49,4 +49,37 @@ describe("fieldErrorsFrom", () => {
 
     expect(fieldErrorsFrom({ issues }, "body")).toHaveLength(50);
   });
+
+  it("calls a missing value REQUIRED, and a wrong one by Zod's code", () => {
+    const errors = fieldErrorsFrom(
+      {
+        issues: [
+          {
+            path: ["a"],
+            code: "invalid_type",
+            message: "Invalid input: expected string, received undefined",
+          },
+          {
+            path: ["b"],
+            code: "invalid_type",
+            message: "Invalid input: expected string, received number",
+          },
+        ],
+      },
+      "body",
+    );
+
+    expect(errors.map((error) => error.code)).toEqual(["REQUIRED", "INVALID_TYPE"]);
+  });
+
+  it("uses a custom check's own field code", () => {
+    const [error] = fieldErrorsFrom(
+      {
+        issues: [{ path: ["cursor"], code: "custom", message: "No", fieldCode: "INVALID_CURSOR" }],
+      },
+      "query",
+    );
+
+    expect(error?.code).toBe("INVALID_CURSOR");
+  });
 });

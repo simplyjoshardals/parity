@@ -1,4 +1,5 @@
 import Fastify, { LogController } from "fastify";
+import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { correlationIdHook, genReqId } from "./hooks/correlation-id.js";
 import { createRequireAccess } from "./hooks/dev-access.js";
 import { errorsPlugin } from "./plugins/errors.js";
@@ -31,8 +32,8 @@ export const LOG_REDACTION = {
 
 /**
  * Builds the API without listening, so tests use `app.inject()` and server.ts calls `listen()`.
- * Registration order matters: the correlation id and Helmet hooks and the error handlers must
- * exist before the routes that rely on them.
+ * Registration order matters: the Zod compilers, the correlation id and Helmet hooks and the error
+ * handlers must exist before the routes that rely on them.
  */
 export function buildApp(options: BuildAppOptions = {}) {
   const logger = options.logger ?? { level: "info" };
@@ -56,6 +57,11 @@ export function buildApp(options: BuildAppOptions = {}) {
       disableRequestLogging: (request) => PROBE_PATHS.has(request.url.split("?")[0] ?? ""),
     }),
   });
+
+  // Zod replaces Ajv in both directions (ADR 0016, part 3E): request schemas validate without
+  // coercion and report every failing field, and response schemas strip what they do not list.
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
 
   void app.register(correlationIdHook);
   void app.register(helmetPlugin);

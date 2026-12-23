@@ -1,4 +1,4 @@
-import type { preHandlerAsyncHookHandler } from "fastify";
+import type { onRequestAsyncHookHandler } from "fastify";
 import { ProblemError } from "../problem.js";
 
 // TEMPORARY (T0.8). There is no sign-in yet, so there is nobody to authorise. Until Better Auth
@@ -6,7 +6,11 @@ import { ProblemError } from "../problem.js";
 // with a warning. This file is replaced by real actor resolution; routes keep calling the same
 // `requireAccess` hook, so they do not change when it is.
 
-export type RequireAccess = preHandlerAsyncHookHandler;
+/**
+ * An `onRequest` hook, because Fastify validates a route's schemas before `preHandler`: a later
+ * hook would tell a stranger what is wrong with their query instead of answering 401.
+ */
+export type RequireAccess = onRequestAsyncHookHandler;
 
 export type DevAccessOptions = {
   /** From ALLOW_UNAUTHENTICATED_DEV. config.ts refuses it in production. */

@@ -37,7 +37,8 @@ anything yet.
    parameter. It is still external input: decoding refuses wrong shapes, extra keys, impossible
    calendar dates, ids that are not uuids, and any spelling other than the exact text this API
    produces. A refused cursor is `VALIDATION_FAILED` with the field error `INVALID_CURSOR` at path
-   `cursor`, never a database error.
+   `cursor`, never a database error. Update, T0b.15: the decoding runs inside the route's query
+   schema (`routes/records/query.ts`), so a bad cursor and a bad `limit` are reported together.
 6. **Money becomes a string in exactly one place**, `routes/records/map.ts`: bigint to decimal string,
    because JSON cannot carry a bigint and a number would be a float. The same function trims the
    timestamp's zero decimals. Assigning its result to the contract's type makes the compiler check
@@ -56,6 +57,10 @@ anything yet.
 
    Routes call `requireAccess` from `src/hooks/dev-access.ts`. Real actor resolution (T1.x) replaces
    that file and the routes do not change.
+
+   Update, T0b.15: `requireAccess` is an `onRequest` hook. Fastify validates a route's schemas
+   before `preHandler`, so once the query schema moved onto the route, a `preHandler` gate would
+   have answered `422` to a stranger. Whatever replaces this file must also run before validation.
 9. **No use case yet.** The route calls the repository through a small injected interface.
    ARCHITECTURE.md rule 4 puts authorisation in `application`, but a read with no business rule and
    no real authorisation does not earn a layer. The first use case arrives with the first write or

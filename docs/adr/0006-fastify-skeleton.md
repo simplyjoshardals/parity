@@ -89,6 +89,11 @@ validates with Zod (no coercion, every failing field reported), proved through r
 `text/plain` case is refused with a field error at path `body`. The body limit does not apply to a
 multipart route: the multipart limits are the only bound there.
 
+Update, T0b.15: `apps/api` now uses the provider's validator and serializer for every route. The
+error handler reads the provider's validation errors (a missing value is `REQUIRED`), maps the
+multipart codes, sends `Connection: close` on a `413`, and answers `500` when a response does not
+match its schema. A plain JSON Schema on a route no longer works: route schemas are Zod.
+
 ## Not in T0.6
 
 CORS (single origin: left disabled), rate limiting (T0b.3, T0b.6), `trustProxy` (T0b.6, T0.13),

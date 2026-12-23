@@ -10,10 +10,14 @@
   },
   "dependencies": {
     "@fastify/helmet": "catalog:",
+    "@fastify/swagger": "catalog:",
     "@parity/contracts": "workspace:*",
     "@parity/db": "workspace:*",
     "fastify": "catalog:",
-    "fastify-plugin": "catalog:"
+    "fastify-plugin": "catalog:",
+    "fastify-type-provider-zod": "catalog:",
+    "openapi-types": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

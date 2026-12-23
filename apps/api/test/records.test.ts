@@ -182,6 +182,35 @@ describe("what a record looks like on the wire", () => {
   });
 });
 
+describe("the response schema", () => {
+  it("drops a column the repository returns but the contract does not list", async () => {
+    const stored = { ...makeRow(1), rawPayload: "never-send-this" };
+    const { api } = appWith([stored]);
+
+    const response = await get(api, "/api/v1/records");
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json<Body>().items[0]).not.toHaveProperty("rawPayload");
+    expect(response.body).not.toContain("never-send-this");
+  });
+
+  it("answers 500 and logs why when a stored row breaks the contract", async () => {
+    const logs = captureLogs();
+    const { api } = appWith([makeRow(1, { externalId: "" })], {
+      logger: { level: "info", stream: logs.stream },
+    });
+
+    const response = await get(api, "/api/v1/records");
+
+    expect(response.statusCode).toBe(500);
+    expect(ProblemSchema.parse(response.json()).code).toBe("INTERNAL_ERROR");
+    expect(response.body).not.toContain("externalId");
+    expect(logs.lines().map((line) => line["msg"])).toContain(
+      "the response did not match its schema",
+    );
+  });
+});
+
 describe("pagination", () => {
   it("defaults to 50 and says there is more", async () => {
     const { api, fake } = appWith(120);
@@ -348,6 +377,23 @@ describe("bad input is refused before the database is asked", () => {
     expect(problem.errors).toEqual([
       expect.objectContaining({ path: "cursor", code: "INVALID_CURSOR" }),
     ]);
+  });
+
+  it.each([
+    ["limit=abc", "The query string did not pass validation."],
+    ["cursor=xx", "The cursor is not valid."],
+    ["cursor=xx&limit=abc", "The query string did not pass validation."],
+  ])("words the problem for %s", async (query, detail) => {
+    const response = await refused(`/api/v1/records?${query}`);
+
+    expect(ProblemSchema.parse(response.json()).detail).toBe(detail);
+  });
+
+  it("reports a bad limit and a bad cursor together", async () => {
+    const response = await refused("/api/v1/records?limit=abc&cursor=xx");
+    const paths = ProblemSchema.parse(response.json()).errors?.map((error) => error.path);
+
+    expect([...new Set(paths)].sort()).toEqual(["cursor", "limit"]);
   });
 
   it("accepts a well-formed cursor it never issued (it is only a position)", async () => {

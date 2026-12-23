@@ -332,6 +332,9 @@ importers:
       '@fastify/helmet':
         specifier: 'catalog:'
         version: 13.2.0
+      '@fastify/swagger':
+        specifier: 'catalog:'
+        version: 9.9.5
       '@parity/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -344,6 +347,15 @@ importers:
       fastify-plugin:
         specifier: 'catalog:'
         version: 6.0.1
+      fastify-type-provider-zod:
+        specifier: 'catalog:'
+        version: 7.0.0(@fastify/swagger@9.9.5)(fastify@5.12.8)(openapi-types@12.1.3)(zod@4.6.7)
+      openapi-types:
+        specifier: 'catalog:'
+        version: 12.1.3
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

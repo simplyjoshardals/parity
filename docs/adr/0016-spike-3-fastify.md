@@ -402,6 +402,10 @@ owner's run on Windows (15 Dec 2026) passed every pnpm suite, including lint.
   3. Request schemas that reuse a response object schema are made `.strict()` at the route.
   4. The mapper guards `isResponseSerializationError` and maps `413`, `415` and the multipart `FST_`
      codes as in `problem-map.ts`, and sends `Connection: close` on `413`.
+
+  Update, T0b.15 (22 Dec 2026): all four are made. Two things were not on the list. An access check
+  must be an `onRequest` hook, because route schemas are validated before `preHandler`. And the
+  `REQUIRED` code (Decision 9) is derived from Zod's message in `apps/api/src/field-errors.ts`.
 - Decided 15 Dec 2026: the upload field-error codes `TOO_MANY_FILES`, `TOO_MANY_FIELDS`, `FIELD_TOO_LONG`
   and `DUPLICATE_FIELD` are now in BACKEND_CONTRACT section 1.1, with `REQUIRED` for a missing value
   (Decision 9); the upload size default is 25 MiB, to be confirmed in S3 (Decision 6).

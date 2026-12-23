@@ -1,21 +1,34 @@
+// Turns Zod issues into the `errors[]` of a problem, in the contract's notation
+// (`items[1].recordId`). It reads the issues structurally, so this file does not import Zod.
+// plugins/errors.ts builds them from the Fastify type provider's validation errors.
+
 import type { FieldError } from "./problem.js";
 
-// Turns a failed Zod parse into the `errors[]` of a problem, in the contract's notation
-// (`items[1].recordId`). It reads the issues structurally, so this file does not import Zod.
-// Adopting the Fastify type provider (proved in T0b.5, ADR 0016 part 3E; done in T0b.15) replaces the
-// hand-called parse. The provider's errors have a different shape, so this file's input changes then; the
-// notation it produces does not.
-
-type IssueLike = {
+export type IssueLike = {
   readonly path: readonly PropertyKey[];
   readonly code: string;
   readonly message: string;
   readonly keys?: readonly string[];
+  /** Set by a custom check that has its own field code, such as INVALID_CURSOR. */
+  readonly fieldCode?: string;
 };
 
 export type ParseFailureLike = { readonly issues: readonly IssueLike[] };
 
 const MAX_FIELD_ERRORS = 50;
+
+/**
+ * Zod has no "required" code: a missing value is `invalid_type` with a message ending "received
+ * undefined". BACKEND_CONTRACT.md 1.1 names REQUIRED for it (ADR 0016, part 3E). This reads Zod's
+ * wording, which is why Zod is pinned exactly and a route test fails if it changes.
+ */
+const MISSING_VALUE = /received undefined$/;
+
+function codeOf(issue: IssueLike): string {
+  if (issue.fieldCode !== undefined) return issue.fieldCode;
+  if (issue.code === "invalid_type" && MISSING_VALUE.test(issue.message)) return "REQUIRED";
+  return issue.code.toUpperCase();
+}
 
 function pathOf(segments: readonly PropertyKey[], fallback: string): string {
   let path = "";
@@ -43,7 +56,7 @@ export function fieldErrorsFrom(failure: ParseFailureLike, where: string): Field
     }
     errors.push({
       path: pathOf(issue.path, where),
-      code: issue.code.toUpperCase(),
+      code: codeOf(issue),
       message: issue.message,
     });
   }

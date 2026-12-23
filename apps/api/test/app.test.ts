@@ -1,6 +1,7 @@
 import { ERROR_STATUS, ProblemSchema } from "@parity/contracts";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { buildApp, LOG_REDACTION, type App } from "../src/app.js";
 import { ProblemError } from "../src/problem.js";
 import { captureLogs } from "./helpers.js";
@@ -270,29 +271,11 @@ describe("error handler", () => {
   describe("a schema failure", () => {
     function itemsApp(): App {
       const api = quietApp();
-      api.post(
-        "/items",
-        {
-          schema: {
-            body: {
-              type: "object",
-              required: ["reason", "items"],
-              properties: {
-                reason: { type: "string" },
-                items: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    required: ["recordId"],
-                    properties: { recordId: { type: "string" } },
-                  },
-                },
-              },
-            },
-          },
-        },
-        async () => ({ ok: true }),
-      );
+      const body = z.object({
+        reason: z.string(),
+        items: z.array(z.object({ recordId: z.string() })),
+      });
+      api.post("/items", { schema: { body } }, async () => ({ ok: true }));
       return api;
     }
 
@@ -307,7 +290,11 @@ describe("error handler", () => {
       expect(response.statusCode).toBe(422);
       expect(body.code).toBe("VALIDATION_FAILED");
       expect(body.errors).toEqual([
-        { path: "reason", code: "REQUIRED", message: "must have required property 'reason'" },
+        {
+          path: "reason",
+          code: "REQUIRED",
+          message: "Invalid input: expected string, received undefined",
+        },
       ]);
     });
 
@@ -323,7 +310,7 @@ describe("error handler", () => {
         {
           path: "items[1].recordId",
           code: "REQUIRED",
-          message: "must have required property 'recordId'",
+          message: "Invalid input: expected string, received undefined",
         },
       ]);
     });
@@ -340,6 +327,7 @@ describe("error handler", () => {
     });
 
     expect(response.statusCode).toBe(413);
+    expect(response.headers["connection"]).toBe("close");
     expect(response.json<{ code: string }>().code).toBe("FILE_TOO_LARGE");
   });
 
